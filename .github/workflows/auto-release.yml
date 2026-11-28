@@ -1,0 +1,64 @@
+name: Auto release
+
+# Publishes a release as soon as the version in package.json changes on main:
+# creates the tag, takes the notes from CHANGELOG.md and attaches vigipool-card.js.
+on:
+  push:
+    branches: [main]
+    paths:
+      - package.json
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Read version
+        id: v
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Release v$VERSION already exists, nothing to do."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Test
+        if: steps.v.outputs.exists == 'false'
+        run: npm install && npm test
+
+      - name: Release notes from CHANGELOG.md
+        if: steps.v.outputs.exists == 'false'
+        run: |
+          node -e '
+            const fs = require("fs"); const v = process.argv[1];
+            const t = fs.readFileSync("CHANGELOG.md", "utf8");
+            const esc = v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const m = t.match(new RegExp("^## " + esc + "\\s*\\n([\\s\\S]*?)(?=^## |$(?![\\s\\S]))", "m"));
+            fs.writeFileSync("notes.md", (m ? m[1].trim() : "Version " + v + ".") + "\n");
+          ' "${{ steps.v.outputs.version }}"
+
+      - name: Build and publish
+        if: steps.v.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${{ steps.v.outputs.version }}" node scripts/build.mjs
+          gh release create "v${{ steps.v.outputs.version }}" dist/vigipool-card.js \
+            --target "$GITHUB_SHA" --title "v${{ steps.v.outputs.version }}" --notes-file notes.md

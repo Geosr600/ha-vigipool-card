@@ -1,0 +1,65 @@
+# Vigipool Card
+
+[![Release](https://img.shields.io/github/v/release/Geosr600/ha-vigipool-card)](https://github.com/Geosr600/ha-vigipool-card/releases)
+[![Téléchargements](https://img.shields.io/github/downloads/Geosr600/ha-vigipool-card/total?label=t%C3%A9l%C3%A9chargements)](https://github.com/Geosr600/ha-vigipool-card/releases)
+[![HACS](https://img.shields.io/badge/HACS-d%C3%A9p%C3%B4t%20personnalis%C3%A9-41BDF5)](https://hacs.xyz)
+
+Carte Home Assistant pour piloter sa piscine **Vigipool** : pH, redox, électrolyseur, dosage, filtration, pompe à chaleur et éclairage. Compagnon de l'intégration [Vigipool Local](https://github.com/Geosr600/ha-vigipool).
+
+![Aperçu clair et sombre](docs/apercu.png)
+
+## Ce qu'elle affiche
+
+- **pH / Redox / Eau** : valeur, barre **rouge · orange · vert · orange · rouge** avec un repère, consigne. Plages réglables.
+- **État général** : « Eau équilibrée », « À surveiller » ou l'alerte en cours (défaut d'un module, dose max atteinte, mesure hors plage).
+- **Électrolyseur** (Zelia VP) : production, durée du jour, mode, choc, puissance.
+- **Dosage** (Phileo VP, Daisy, Oxeo…) : injection, dose du jour / maximum, **niveau du bidon** et jours restants, bouton **Bidon remplacé**.
+- **Filtration & chauffage** : pompe (marche/arrêt + vitesses) et **pompe à chaleur** (marche/arrêt + consigne), quelle que soit leur marque.
+- **Éclairage** : marche/arrêt, luminosité, ambiances, minuterie.
+- Débit, hivernage, signal Wi-Fi, couverture.
+
+Chaque section n'apparaît que si l'équipement existe. Clic sur une valeur = fiche détaillée de l'entité. Thème clair/sombre automatique.
+
+## Compatibilité
+
+Les modules de **Vigipool Local** (v0.4.0 ou plus) sont **détectés automatiquement** : Phileo VP, Zelia VP, Antea OX, Oxeo VP, Ofix VP, Daisy pH/OX, Antea M/VS, Tild VP, Lynx VP, VigiBrio. La pompe, la PAC et l'éclairage peuvent être n'importe quelle entité Home Assistant.
+
+## Installation (HACS)
+
+1. HACS → ⋮ → *Dépôts personnalisés* → `https://github.com/Geosr600/ha-vigipool-card`, catégorie **Tableau de bord**.
+2. Installer **Vigipool Card**, puis recharger la page (Ctrl+F5).
+3. Tableau de bord → *Modifier* → *Ajouter une carte* → **Vigipool**.
+
+## Configuration
+
+Tout se règle dans l'éditeur visuel. En YAML :
+
+```yaml
+type: custom:vigipool-card
+title: Piscine
+pump: switch.pompe_filtration          # switch / fan / input_boolean
+pump_mode: select.pompe_vitesse        # select / input_select / fan (préréglages)
+heat_pump: climate.pac                 # climate, ou un interrupteur…
+# heat_setpoint: input_number.consigne_pac   # …avec sa consigne
+light: light.projecteur_piscine
+light_timer: number.minuterie_eclairage      # minutes (facultatif)
+ph_min: 7.0
+ph_max: 7.4
+ph_margin: 0.2      # largeur de la zone orange
+orp_min: 650
+orp_max: 750
+orp_margin: 50
+temp_min: 24
+temp_max: 30
+temp_margin: 3
+```
+
+Les entités des mesures (`ph`, `ph_setpoint`, `orp`, `orp_setpoint`, `temperature`) peuvent aussi être imposées, par exemple pour une sonde d'une autre marque. `show_electrolyser`, `show_dosing`, `show_footer` : `false` pour masquer une partie.
+
+## Développement
+
+Aucune dépendance ni étape de compilation : `src/vigipool-card.js` est la carte. `npm test` lance les tests (jsdom), `npm run build` copie la carte dans `dist/`.
+
+**Publier une version** : ajouter une section `## X.Y.Z` en tête de `CHANGELOG.md`, passer `version` à `X.Y.Z` dans `package.json` (et `VERSION` dans la source), pousser sur `main`. L'action **Auto release** teste, publie la release `vX.Y.Z` et y joint `vigipool-card.js`.
+
+Projet communautaire, non affilié à CCEI / Vigipool.

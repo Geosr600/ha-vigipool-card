@@ -1,0 +1,15 @@
+{
+  "name": "ha-vigipool-card",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Carte Home Assistant pour piloter sa piscine Vigipool",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^25.0.0"
+  }
+}

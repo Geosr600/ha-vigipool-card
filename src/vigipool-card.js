@@ -1,0 +1,819 @@
+/*
+ * Vigipool Card — Lovelace card for the "Vigipool Local" integration.
+ * https://github.com/Geosr600/ha-vigipool-card  (MIT)
+ *
+ * No build step, no dependency. Entities of the integration are found
+ * automatically (device model + translation_key); every one can be
+ * overridden in the card options, and non-Vigipool devices (filtration pump,
+ * heat pump, light) are picked in the editor.
+ */
+
+const VERSION = "0.3.0";
+const DOMAIN = "vigipool_local";
+
+/* ------------------------------------------------------------------ */
+/* Auto-discovery                                                      */
+/* ------------------------------------------------------------------ */
+
+// role -> candidates [model, translation_key], first available wins
+const ROLES = {
+  ph: [["Phileo VP", "ph"], ["Ofix VP", "ph"]],
+  ph_setpoint: [["Phileo VP", "ph_setpoint"], ["Daisy pH", "ph_setpoint"]],
+  orp: [["Antea OX", "orp"], ["Ofix VP", "orp"], ["Oxeo VP", "orp"], ["Daisy OX", "orp"], ["Antea M", "orp"]],
+  orp_setpoint: [["Oxeo VP", "orp_setpoint"], ["Daisy OX", "orp_setpoint"], ["Antea M", "orp_setpoint"], ["Zelia VP", "consigne_orp"]],
+  temperature: [["Zelia VP", "water_temp"], ["Ofix VP", "water_temp"], ["Tild VP", "water_temp"], ["Antea M", "temperature"]],
+  conductivity: [["Zelia VP", "conductivity"]],
+  flow: [["Antea OX", "flow_on"], ["Phileo VP", "flow_on"], ["Zelia VP", "flow_on"], ["Ofix VP", "flow_on"]],
+  cover: [["Zelia VP", "cover"]],
+  winter: [["Zelia VP", "winter_mode"], ["Phileo VP", "winter_mode"], ["Antea OX", "winter_mode"]],
+  rssi: [["Phileo VP", "rssi"], ["Tild VP", "rssi"], ["Ofix VP", "rssi"], ["Zelia VP", "rssi"], ["Antea OX", "rssi"]],
+  pump: [["Tild VP", "filtration"]],
+  pump_mode: [["Antea VS", "filt_mode"], ["Antea M", "filt_mode"]],
+  light: [["VigiBrio", "light"], ["Tild VP", "light"]],
+  light_timer: [["VigiBrio", "light_timer"]],
+};
+
+const ELECTROLYSER_KEYS = ["prod_chlore", "prod_state", "production", "duration_done", "duration_target",
+  "duration_theo", "consigne_orp", "choc_duration", "temp_min_off", "water_hardness",
+  "mode_ely", "mode_choc", "power_ely", "fault", "error"];
+const DOSING_KEYS = ["inject_on", "vol_24h", "vol_max_24h", "vol_bac", "tank_remaining", "tank_refilled",
+  "max_dose_reached", "fault", "ph_setpoint", "orp_setpoint"];
+const DOSING_MODELS = {
+  "Phileo VP": "Régulation pH", "Daisy pH": "Régulation pH",
+  "Oxeo VP": "Chlore liquide", "Daisy OX": "Chlore liquide", "Lynx VP": "Injection",
+};
+const MODULE_ORDER = ["Phileo VP", "Daisy pH", "Oxeo VP", "Daisy OX", "Lynx VP"];
+
+function discover(hass) {
+  const models = {}; // model -> { key: entity_id }
+  if (!hass || !hass.entities) return models;
+  for (const [eid, ent] of Object.entries(hass.entities)) {
+    if (ent.platform !== DOMAIN || !ent.translation_key || ent.hidden) continue;
+    const dev = hass.devices && hass.devices[ent.device_id];
+    const model = dev && dev.model;
+    if (!model) continue;
+    (models[model] = models[model] || {})[ent.translation_key] = eid;
+  }
+  return models;
+}
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
+
+const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
+const UNAVAILABLE = new Set(["unavailable", "unknown", "none", ""]);
+
+const ICONS = {
+  pool: '<path d="M8 4v8M14 4v8M8 6.5h6M8 9.5h6"/><path d="M3 15c1.5-1.2 3-1.2 4.5 0s3 1.2 4.5 0 3-1.2 4.5 0 3 1.2 4.5 0"/><path d="M3 19c1.5-1.2 3-1.2 4.5 0s3 1.2 4.5 0 3-1.2 4.5 0 3 1.2 4.5 0"/>',
+  alert: '<path d="M12 8v5M12 17h.01"/><path d="M10.3 3.9 2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
+  bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>',
+  fan: '<circle cx="12" cy="12" r="3"/><path d="M12 9c0-4 2-6 5-6M15 12c4 0 6 2 6 5M12 15c0 4-2 6-5 6M9 12c-4 0-6-2-6-5"/>',
+  heat: '<path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/>',
+  bulb: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
+  wave: '<path d="M2 10c2-2 4-2 6 0s4 2 6 0 4-2 6 0M2 15c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/>',
+  snow: '<path d="M12 2v20M4.9 6.5l14.2 11M19.1 6.5 4.9 17.5"/>',
+  wifi: '<path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/>',
+  cover: '<path d="M3 7h18M3 12h18M3 17h18"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+};
+const icon = (name, size = 16, color = "currentColor") =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+
+const SCENE_COLORS = [
+  [/blanc|white|froid|cold|warm|chaud/i, "#F8FAFC"],
+  [/bleu|blue|lagon|lagoon|ocean|océan/i, "#06B6D4"],
+  [/vert|green|émeraude|emerald/i, "#10B981"],
+  [/rose|pink|magenta/i, "#EC4899"],
+  [/rouge|red/i, "#EF4444"],
+  [/violet|purple|mauve/i, "#A855F7"],
+  [/jaune|yellow|orange/i, "#F59E0B"],
+];
+const sceneColor = (name) => {
+  for (const [re, c] of SCENE_COLORS) if (re.test(name)) return c;
+  return "conic-gradient(#EF4444,#F59E0B,#22C55E,#3B82F6,#A855F7,#EF4444)";
+};
+
+/* ------------------------------------------------------------------ */
+/* Card                                                                */
+/* ------------------------------------------------------------------ */
+
+class VigipoolCard extends HTMLElement {
+  static getStubConfig() {
+    return { title: "Piscine" };
+  }
+
+  static getConfigForm() {
+    const ent = (domain) => ({ entity: domain ? { domain } : {} });
+    const num = (min, max, step, unit) => ({ number: { min, max, step, mode: "box", unit_of_measurement: unit } });
+    return {
+      schema: [
+        { name: "title", selector: { text: {} } },
+        {
+          type: "expandable", name: "", title: "Filtration, chauffage et éclairage", icon: "mdi:pool",
+          schema: [
+            { name: "pump", selector: ent(["switch", "fan", "input_boolean", "light"]) },
+            { name: "pump_mode", selector: ent(["select", "input_select", "fan"]) },
+            { name: "heat_pump", selector: ent(["climate", "switch", "input_boolean", "water_heater"]) },
+            { name: "heat_setpoint", selector: ent(["number", "input_number"]) },
+            { name: "heat_temperature", selector: ent("sensor") },
+            { name: "light", selector: ent("light") },
+            { name: "light_timer", selector: ent(["number", "input_number"]) },
+          ],
+        },
+        {
+          type: "expandable", name: "", title: "Plages idéales (zones verte / orange / rouge)", icon: "mdi:tune",
+          schema: [
+            { type: "grid", name: "", schema: [
+              { name: "ph_min", selector: num(6, 8, 0.05) },
+              { name: "ph_max", selector: num(6, 8.5, 0.05) },
+              { name: "ph_margin", selector: num(0.05, 1, 0.05) },
+            ] },
+            { type: "grid", name: "", schema: [
+              { name: "orp_min", selector: num(200, 900, 10, "mV") },
+              { name: "orp_max", selector: num(200, 950, 10, "mV") },
+              { name: "orp_margin", selector: num(10, 200, 10, "mV") },
+            ] },
+            { type: "grid", name: "", schema: [
+              { name: "temp_min", selector: num(0, 40, 0.5, "°C") },
+              { name: "temp_max", selector: num(0, 40, 0.5, "°C") },
+              { name: "temp_margin", selector: num(0.5, 10, 0.5, "°C") },
+            ] },
+          ],
+        },
+        {
+          type: "expandable", name: "", title: "Mesures (détection automatique)", icon: "mdi:test-tube",
+          schema: [
+            { name: "ph", selector: ent("sensor") },
+            { name: "ph_setpoint", selector: ent(["number", "sensor", "input_number"]) },
+            { name: "orp", selector: ent("sensor") },
+            { name: "orp_setpoint", selector: ent(["number", "sensor", "input_number"]) },
+            { name: "temperature", selector: ent("sensor") },
+          ],
+        },
+        {
+          type: "expandable", name: "", title: "Affichage", icon: "mdi:eye",
+          schema: [
+            { name: "show_electrolyser", selector: { boolean: {} } },
+            { name: "show_dosing", selector: { boolean: {} } },
+            { name: "show_footer", selector: { boolean: {} } },
+          ],
+        },
+      ],
+      computeLabel: (s) => LABELS[s.name] ?? s.name,
+      computeHelper: (s) => HELPERS[s.name],
+    };
+  }
+
+  setConfig(config) {
+    if (!config) throw new Error("Configuration invalide");
+    this._open = this._open || new Set();
+    this._config = { ...config };
+    this._sig = null;
+    if (this._hass) this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+
+  getCardSize() {
+    return 10;
+  }
+
+  getGridOptions() {
+    return { columns: 12, min_columns: 6 };
+  }
+
+  connectedCallback() {
+    if (!this.shadowRoot) {
+      this.attachShadow({ mode: "open" });
+      this.shadowRoot.addEventListener("click", (e) => this._onClick(e));
+      this.shadowRoot.addEventListener("change", (e) => this._onChange(e));
+    }
+    this._render();
+  }
+
+  /* --------------------------- data access --------------------------- */
+
+  _role(role, models) {
+    if (this._config[role]) return this._config[role];
+    for (const [model, key] of ROLES[role] || []) {
+      if (models[model] && models[model][key]) return models[model][key];
+    }
+    return undefined;
+  }
+
+  _st(eid) {
+    return eid && this._hass.states[eid];
+  }
+
+  _num(eid) {
+    const s = this._st(eid);
+    if (!s || UNAVAILABLE.has(s.state)) return null;
+    const n = Number(s.state);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  _on(eid) {
+    const s = this._st(eid);
+    return !!s && ["on", "heat", "heating", "open", "true", "home"].includes(s.state);
+  }
+
+  _fmt(value, digits) {
+    if (value === null || value === undefined) return "—";
+    const lang = (this._hass.locale && this._hass.locale.language) || this._hass.language || "fr";
+    return Number(value).toLocaleString(lang, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  }
+
+  _cfg(name, dflt) {
+    const v = this._config[name];
+    return v === undefined || v === null || v === "" ? dflt : Number(v);
+  }
+
+  /* ------------------------------ render ----------------------------- */
+
+  _signature(ids) {
+    const parts = [JSON.stringify(this._config)];
+    for (const id of ids) {
+      const s = this._hass.states[id];
+      parts.push(s ? s.state + JSON.stringify(s.attributes) : "-");
+    }
+    return parts.join("|");
+  }
+
+  _render() {
+    if (!this.shadowRoot || !this._hass || !this._config) return;
+    const m = discover(this._hass);
+    const view = this._view(m);
+    const sig = this._signature(view.ids);
+    if (sig === this._sig) return;
+    this._sig = sig;
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card>${this._html(view)}</ha-card>`;
+  }
+
+  _view(m) {
+    const ids = [];
+    const use = (eid) => { if (eid) ids.push(eid); return eid; };
+    const v = { ids };
+    v.ph = use(this._role("ph", m));
+    v.phSet = use(this._role("ph_setpoint", m));
+    v.orp = use(this._role("orp", m));
+    v.orpSet = use(this._role("orp_setpoint", m));
+    v.temp = use(this._role("temperature", m));
+    v.cond = use(this._role("conductivity", m));
+    v.flow = use(this._role("flow", m));
+    v.cover = use(this._role("cover", m));
+    v.winter = use(this._role("winter", m));
+    v.rssi = use(this._role("rssi", m));
+    v.pump = use(this._role("pump", m));
+    v.pumpMode = use(this._role("pump_mode", m));
+    v.heat = use(this._config.heat_pump);
+    v.heatSet = use(this._config.heat_setpoint);
+    v.heatTemp = use(this._config.heat_temperature);
+    v.light = use(this._role("light", m));
+    v.lightTimer = use(this._role("light_timer", m));
+    v.ely = null;
+    if (m["Zelia VP"] && this._config.show_electrolyser !== false) {
+      v.ely = {};
+      for (const k of ELECTROLYSER_KEYS) v.ely[k] = use(m["Zelia VP"][k]);
+    }
+    v.dosing = [];
+    if (this._config.show_dosing !== false) {
+      for (const model of MODULE_ORDER) {
+        if (!m[model]) continue;
+        const d = { model, title: DOSING_MODELS[model] };
+        for (const k of DOSING_KEYS) d[k] = use(m[model][k]);
+        v.dosing.push(d);
+      }
+    }
+    v.faults = [];
+    for (const [model, keys] of Object.entries(m)) {
+      if (keys.fault) { use(keys.fault); if (this._on(keys.fault)) v.faults.push(`Défaut ${model}`); }
+      if (keys.max_dose_reached) { use(keys.max_dose_reached); if (this._on(keys.max_dose_reached)) v.faults.push("Dose max atteinte"); }
+    }
+    v.anyModule = Object.keys(m).length > 0;
+    v.offline = [v.ph, v.orp, v.temp].some((e) => e && this._st(e) && this._st(e).state === "unavailable");
+    return v;
+  }
+
+  _gauge(label, eid, unit, digits, lo, hi, margin, hint) {
+    const val = this._num(eid);
+    const min = lo - 2 * margin, max = hi + 2 * margin;
+    const pct = (x) => Math.max(0, Math.min(100, ((x - min) / (max - min)) * 100));
+    const a = pct(lo - margin), b = pct(lo), c = pct(hi), d = pct(hi + margin);
+    let level = "none";
+    if (val !== null) level = val < lo - margin || val > hi + margin ? "bad" : val < lo || val > hi ? "warn" : "ok";
+    const track = `background:linear-gradient(90deg,var(--vp-red) 0 ${a}%,var(--vp-orange) ${a}% ${b}%,var(--vp-green) ${b}% ${c}%,var(--vp-orange) ${c}% ${d}%,var(--vp-red) ${d}% 100%)`;
+    const mark = val === null ? "" : `<div class="mark ${level}" style="left:calc(${pct(val)}% - 2px)"></div>`;
+    return { level, html: `
+      <button class="tile" data-more="${esc(eid)}" aria-label="${esc(label)}">
+        <div class="tile-label">${esc(label)}</div>
+        <div class="tile-value"><span class="big">${val === null ? "—" : this._fmt(val, digits)}</span><span class="unit">${esc(unit)}</span></div>
+        <div class="track" style="${track}">${mark}</div>
+        <div class="tile-hint">${hint}</div>
+      </button>` };
+  }
+
+  _html(v) {
+    if (!v.anyModule && !v.ph && !v.orp && !v.temp) {
+      return `<div class="empty">${icon("pool", 28)}<div>Aucun module <b>Vigipool Local</b> trouvé.<br>Installez l'intégration ou choisissez les entités dans les options de la carte.</div></div>`;
+    }
+    const gauges = [];
+    if (v.ph) {
+      const sp = this._num(v.phSet);
+      gauges.push(this._gauge("pH", v.ph, "", 2, this._cfg("ph_min", 7.0), this._cfg("ph_max", 7.4), this._cfg("ph_margin", 0.2),
+        sp !== null ? `Consigne ${this._fmt(sp, 2)}` : "&nbsp;"));
+    }
+    if (v.orp) {
+      const sp = this._num(v.orpSet);
+      gauges.push(this._gauge("Redox", v.orp, "mV", 0, this._cfg("orp_min", 650), this._cfg("orp_max", 750), this._cfg("orp_margin", 50),
+        sp !== null ? `Cible ${this._fmt(sp, 0)} mV` : "&nbsp;"));
+    }
+    if (v.temp) {
+      const cond = this._num(v.cond);
+      gauges.push(this._gauge("Eau", v.temp, "°C", 1, this._cfg("temp_min", 24), this._cfg("temp_max", 30), this._cfg("temp_margin", 3),
+        cond !== null ? `Conductivité ${this._fmt(cond, 1)}` : "&nbsp;"));
+    }
+    const alerts = [...v.faults];
+    if (gauges.some((g) => g.level === "bad")) alerts.push("Mesure hors plage");
+    const warn = gauges.some((g) => g.level === "warn");
+    let pill;
+    if (alerts.length) pill = `<div class="pill bad">${icon("alert", 14)}${esc(alerts[0])}${alerts.length > 1 ? ` +${alerts.length - 1}` : ""}</div>`;
+    else if (warn) pill = `<div class="pill warn">À surveiller</div>`;
+    else if (gauges.some((g) => g.level === "ok")) pill = `<div class="pill ok">Eau équilibrée</div>`;
+    else pill = `<div class="pill">En attente des mesures</div>`;
+
+    const status = v.offline ? "Centrale injoignable"
+      : v.pump ? (this._on(v.pump) ? "Centrale en ligne · filtration en marche" : "Centrale en ligne · filtration arrêtée")
+      : "Centrale en ligne";
+
+    return `
+      <div class="head">
+        <div class="logo">${icon("pool", 26, "#fff")}</div>
+        <div class="grow">
+          <div class="title">${esc(this._config.title ?? "Piscine")}</div>
+          <div class="sub"><span class="dot ${v.offline ? "off" : ""}"></span>${status}</div>
+        </div>
+        ${pill}
+      </div>
+      ${gauges.length ? `<div class="gauges" style="grid-template-columns:repeat(${gauges.length},minmax(0,1fr))">${gauges.map((g) => g.html).join("")}</div>` : ""}
+      ${v.ely ? this._electrolyser(v.ely) : ""}
+      ${v.dosing.map((d) => this._dosingHtml(d)).join("")}
+      ${this._equipment(v)}
+      ${v.light ? this._lightHtml(v) : ""}
+      ${this._config.show_footer === false ? "" : this._footer(v)}`;
+  }
+
+  _modeKind(name) {
+    if (!name) return "other";
+    if (/r[ée]gul/i.test(name)) return "reg";
+    if (/auto|prog/i.test(name)) return "time";
+    if (/arr[êe]t|off|stop/i.test(name)) return "off";
+    return "other";
+  }
+
+  // − value + control for a number entity; step overrides the entity's own step.
+  _stepper(eid, label, unit, digits, step, dflt) {
+    if (!eid || !this._st(eid)) return "";
+    const val = this._num(eid);
+    const st = this._st(eid);
+    const min = Number(st.attributes.min ?? -Infinity), max = Number(st.attributes.max ?? Infinity);
+    const dis = val === null && dflt === undefined;
+    const def = dflt === undefined ? "" : ` data-default="${dflt}"`;
+    return `
+      <div class="setting">
+        <button class="small setting-label" data-more="${esc(eid)}">${esc(label)}</button>
+        <div class="row">
+          <button class="step" aria-label="${esc(label)} : diminuer" data-num="${esc(eid)}" data-delta="${-step}"${def} ${dis || (val !== null && val <= min) ? "disabled" : ""}>−</button>
+          <span class="big2">${val === null ? (dflt === undefined ? "—" : "à régler") : this._fmt(val, digits)}<span class="unit"> ${val === null ? "" : esc(unit)}</span></span>
+          <button class="step" aria-label="${esc(label)} : augmenter" data-num="${esc(eid)}" data-delta="${step}"${def} ${dis || (val !== null && val >= max) ? "disabled" : ""}>+</button>
+        </div>
+      </div>`;
+  }
+
+  _gear(id, label) {
+    const open = this._open.has(id);
+    return `<button class="gear ${open ? "on" : ""}" data-config="${id}" aria-expanded="${open}" aria-label="${esc(label)}" title="${esc(label)}">${icon("gear", 18)}</button>`;
+  }
+
+  _configPanel(title, items) {
+    const shown = items.filter(Boolean);
+    if (!shown.length) return `<div class="config"><div class="small">Aucun réglage disponible.</div></div>`;
+    return `<div class="config"><div class="config-title">${esc(title)}</div><div class="config-grid">${shown.join("")}</div></div>`;
+  }
+
+  _chipsSetting(eid, label) {
+    const st = this._st(eid);
+    const options = (st && st.attributes.options) || [];
+    if (!options.length) return "";
+    return `
+      <div class="setting wide">
+        <button class="small setting-label" data-more="${esc(eid)}">${esc(label)}</button>
+        <div class="chips" style="grid-template-columns:repeat(${Math.min(options.length, 3)},minmax(0,1fr))">${options.map((o) =>
+          `<button class="chip ${st.state === o ? "on" : ""}" aria-pressed="${st.state === o}" data-select="${esc(eid)}" data-option="${esc(o)}">${esc(o)}</button>`).join("")}</div>
+      </div>`;
+  }
+
+  _electrolyser(e) {
+    const prod = this._num(e.prod_chlore);
+    const state = this._st(e.prod_state);
+    const done = this._num(e.duration_done), target = this._num(e.duration_target);
+    const hm = (min) => (min === null ? "—" : `${Math.floor(min / 60)} h ${String(Math.round(min % 60)).padStart(2, "0")}`);
+    const pct = done !== null && target ? Math.min(100, (done / target) * 100) : 0;
+    const choc = this._on(e.mode_choc);
+    const mode = this._st(e.mode_ely);
+    const options = (mode && mode.attributes.options) || [];
+    const kind = this._modeKind(mode && mode.state);
+    const label = choc ? "chloration choc" : state && !UNAVAILABLE.has(state.state) ? state.state.toLowerCase() : "—";
+
+    // Settings that depend on the mode
+    const settings = [];
+    if (choc) {
+      settings.push(this._stepper(e.choc_duration, "Durée du choc", "h", 0, 1));
+    } else if (kind === "time") {
+      settings.push(this._stepper(e.duration_theo, "Durée de production", "h", 0, 1));
+      settings.push(this._stepper(e.power_ely, "Puissance", "%", 0, 10));
+    } else if (kind === "reg") {
+      settings.push(this._stepper(e.consigne_orp, "Consigne redox", "mV", 0, 10));
+      settings.push(this._stepper(e.power_ely, "Puissance", "%", 0, 10));
+    }
+    const shown = settings.filter(Boolean);
+    const hint = choc ? "Chloration choc : production maximale pendant la durée choisie."
+      : kind === "reg" ? (e.consigne_orp ? "Production pilotée par la mesure redox." : "Production pilotée par la mesure redox (activez l'entité « Consigne redox » du Zelia pour la régler ici).")
+      : kind === "off" ? "Électrolyse à l'arrêt." : "";
+
+    return `
+      <div class="section">
+        <div class="row">
+          <div><div class="h">Électrolyseur</div><div class="small">Zelia VP · ${esc(label)}</div></div>
+          <div class="row gap"><button class="kpi" data-more="${esc(e.prod_chlore)}">${prod === null ? "—" : this._fmt(prod, 0)}<span class="unit"> g/h</span></button>${this._gear("ely", "Réglages de l'électrolyseur")}</div>
+        </div>
+        ${this._open.has("ely") ? this._configPanel("Réglages de l'électrolyseur", [
+          this._stepper(e.power_ely, "Puissance", "%", 0, 10),
+          this._stepper(e.duration_theo, "Durée de production", "h", 0, 1),
+          this._stepper(e.consigne_orp, "Consigne redox (mode Régulé)", "mV", 0, 10),
+          this._stepper(e.choc_duration, "Durée du choc", "h", 0, 1),
+          this._stepper(e.temp_min_off, "Arrêt sous", "°C", 1, 0.5),
+          this._chipsSetting(e.water_hardness, "Dureté de l'eau"),
+        ]) : ""}
+        ${e.duration_done && (kind === "time" || choc) ? `
+        <div class="bar-label"><span>Production du jour</span><b>${hm(done)} / ${hm(target)}</b></div>
+        <div class="bar"><div class="fill accent" style="width:${pct}%"></div></div>` : ""}
+        ${options.length ? `<div class="seg" role="group" aria-label="Mode d'électrolyse" style="grid-template-columns:repeat(${options.length},minmax(0,1fr))">
+          ${options.map((o) => `<button class="${mode.state === o ? "on" : ""}" aria-pressed="${mode.state === o}" data-select="${esc(e.mode_ely)}" data-option="${esc(o)}">${esc(o)}</button>`).join("")}
+        </div>` : ""}
+        ${shown.length && !this._open.has("ely") ? `<div class="settings" style="grid-template-columns:repeat(${shown.length},minmax(0,1fr))">${shown.join("")}</div>` : ""}
+        ${hint ? `<div class="small hint">${esc(hint)}</div>` : ""}
+        ${e.mode_choc ? `<div class="row gap top">
+          <button class="btn ${choc ? "primary" : ""}" aria-pressed="${choc}" data-toggle="${esc(e.mode_choc)}">${icon("bolt")}${choc ? "Arrêter le choc" : "Lancer un choc"}</button>
+        </div>` : ""}
+      </div>`;
+  }
+
+  _dosingHtml(d) {
+    const injecting = this._on(d.inject_on);
+    const sp = this._num(d.ph_setpoint) ?? this._num(d.orp_setpoint);
+    const spText = sp === null ? "" : d.ph_setpoint ? ` · consigne ${this._fmt(sp, 2)}` : ` · consigne ${this._fmt(sp, 0)} mV`;
+    const today = this._num(d.vol_24h), max = this._num(d.vol_max_24h);
+    const dosePct = today !== null && max ? Math.min(100, (today / max) * 100) : 0;
+    const maxReached = this._on(d.max_dose_reached);
+    const tank = this._st(d.tank_remaining);
+    const left = this._num(d.tank_remaining);
+    const cap = tank ? Number(tank.attributes.capacity) : NaN;
+    const tankPct = left !== null && cap > 0 ? Math.min(100, (left / cap) * 100) : null;
+    const days = tank && tank.attributes.days_left;
+    const product = d.title === "Régulation pH" ? "pH−" : "chlore";
+    return `
+      <div class="section">
+        <div class="row">
+          <div><div class="h">${esc(d.title)}</div><div class="small">${esc(d.model)}${spText}</div></div>
+          <div class="row gap">${d.inject_on ? `<div class="pill ${injecting ? "info" : ""}"><span class="dot ${injecting ? "info" : "idle"}"></span>${injecting ? "Injection en cours" : "Au repos"}</div>` : ""}${this._gear("dose_" + d.model, "Réglages " + d.title)}</div>
+        </div>
+        ${this._open.has("dose_" + d.model) ? this._configPanel(d.title === "Régulation pH" ? "Réglages de la régulation pH" : d.title === "Chlore liquide" ? "Réglages du chlore liquide" : "Réglages de l'injection", [
+          d.ph_setpoint ? this._stepper(d.ph_setpoint, "Consigne pH", "", 2, 0.05) : "",
+          d.orp_setpoint ? this._stepper(d.orp_setpoint, "Consigne redox", "mV", 0, 10) : "",
+          this._stepper(d.vol_max_24h, "Dose max par jour", "L", 1, 0.1),
+          this._stepper(d.vol_bac, "Contenance du bidon", "L", 0, 1, 20),
+        ]) : ""}
+        <div class="two">
+          ${d.vol_24h ? `<div>
+            <div class="bar-label"><span>Injecté aujourd'hui</span><b>${this._fmt(today, 2)}${max ? " / " + this._fmt(max, 2) : ""} L</b></div>
+            <div class="bar"><div class="fill ${maxReached ? "bad" : "accent"}" style="width:${dosePct}%"></div></div>
+          </div>` : ""}
+          ${d.tank_remaining ? `<div>
+            <div class="bar-label"><span>Bidon ${product}</span><b>${tankPct === null ? (d.vol_bac ? "à régler" : "—") : `${this._fmt(left, 1)} / ${this._fmt(cap, 0)} L`}</b></div>
+            <div class="bar"><div class="fill ${tankPct !== null && tankPct < 20 ? "bad" : "amber"}" style="width:${tankPct ?? 0}%"></div></div>
+          </div>` : ""}
+        </div>
+        ${d.tank_refilled || d.vol_bac ? `<div class="row gap top">
+          <div class="small grow">${tankPct === null && d.vol_bac ? "Réglez la contenance du bidon (⚙) pour suivre le niveau" : days ? `Environ ${esc(days)} jours restants au rythme actuel` : "&nbsp;"}</div>
+          ${d.tank_refilled ? `<button class="btn sm" data-press="${esc(d.tank_refilled)}">Bidon remplacé</button>` : ""}
+        </div>` : ""}
+      </div>`;
+  }
+
+  _equipment(v) {
+    if (!v.pump && !v.pumpMode && !v.heat) return "";
+    const tiles = [];
+    if (v.pump || v.pumpMode) {
+      const on = v.pump ? this._on(v.pump) : true;
+      const ps = this._st(v.pumpMode);
+      let options = [], current = null, kind = null;
+      if (ps) {
+        const dom = v.pumpMode.split(".")[0];
+        if (dom === "fan") { options = ps.attributes.preset_modes || []; current = ps.attributes.preset_mode; kind = "fan"; }
+        else { options = ps.attributes.options || []; current = ps.state; kind = "select"; }
+      }
+      const name = v.pump ? (this._st(v.pump)?.attributes.friendly_name || "Pompe") : "Filtration";
+      tiles.push(`
+        <div class="eq">
+          <div class="row"><div class="eq-title">${icon("fan", 18, "var(--vp-accent)")}Pompe</div>
+            ${v.pump ? `<button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on}" aria-label="Pompe de filtration" data-toggle="${esc(v.pump)}"><span></span></button>` : ""}</div>
+          <div class="small">${esc(name)}${current ? " · " + esc(current) : on ? "" : " · arrêtée"}</div>
+          ${options.length ? `<div class="chips" style="grid-template-columns:repeat(${Math.min(options.length, 3)},minmax(0,1fr))">${options.map((o) =>
+            `<button class="chip ${o === current && on ? "on" : ""}" aria-pressed="${o === current}" data-${kind === "fan" ? "preset" : "select"}="${esc(v.pumpMode)}" data-option="${esc(o)}">${esc(o)}</button>`).join("")}</div>` : ""}
+        </div>`);
+    }
+    if (v.heat) {
+      const st = this._st(v.heat);
+      const dom = v.heat.split(".")[0];
+      const isClimate = dom === "climate" || dom === "water_heater";
+      const on = isClimate ? !!st && st.state !== "off" && !UNAVAILABLE.has(st.state) : this._on(v.heat);
+      const target = isClimate ? (st ? Number(st.attributes.temperature) : null) : this._num(v.heatSet);
+      const water = this._num(v.heatTemp) ?? (isClimate && st ? Number(st.attributes.current_temperature) : null) ?? this._num(v.temp);
+      const heating = isClimate ? st && (st.attributes.hvac_action === "heating" || st.state === "heat" && water !== null && target && water < target) : on;
+      const status = !on ? "Arrêtée" : `${heating && (target === null || water === null || water < target) ? "En chauffe" : "Consigne atteinte"}${water !== null && Number.isFinite(water) ? " · eau " + this._fmt(water, 1) + " °C" : ""}`;
+      const canSet = isClimate || v.heatSet;
+      tiles.push(`
+        <div class="eq">
+          <div class="row"><div class="eq-title">${icon("heat", 18, "var(--vp-heat)")}Pompe à chaleur</div>
+            <button class="switch heat ${on ? "on" : ""}" role="switch" aria-checked="${on}" aria-label="Pompe à chaleur" data-heat-toggle="${esc(v.heat)}"><span></span></button></div>
+          <div class="small ${on ? "heat-text" : ""}">${status}</div>
+          ${canSet ? `<div class="row stepper ${on ? "" : "dim"}">
+            <button class="step" aria-label="Baisser la consigne" data-heat-step="-0.5" ${on ? "" : "disabled"}>−</button>
+            <span class="big2">${target === null || !Number.isFinite(target) ? "—" : this._fmt(target, 1) + " °C"}</span>
+            <button class="step" aria-label="Monter la consigne" data-heat-step="0.5" ${on ? "" : "disabled"}>+</button>
+          </div>` : ""}
+        </div>`);
+    }
+    return `<div class="section"><div class="h">Filtration &amp; chauffage</div><div class="eq-grid" style="grid-template-columns:repeat(${tiles.length},minmax(0,1fr))">${tiles.join("")}</div></div>`;
+  }
+
+  _lightHtml(v) {
+    const st = this._st(v.light);
+    const on = this._on(v.light);
+    const modes = (st && st.attributes.supported_color_modes) || [];
+    const dimmable = modes.some((m) => m !== "onoff");
+    const bright = st && st.attributes.brightness ? Math.round((st.attributes.brightness / 255) * 100) : 0;
+    const effects = (st && st.attributes.effect_list) || [];
+    const effect = st && st.attributes.effect;
+    const timer = this._num(v.lightTimer);
+    const TIMERS = [0, 60, 120, 240];
+    const label = on ? `Allumé${effect ? " · " + effect : ""}${dimmable ? " · " + bright + " %" : ""}${timer ? ` · s'éteint dans ${this._fmt(timer / 60, timer % 60 ? 1 : 0)} h` : ""}` : "Éteint";
+    return `
+      <div class="section">
+        <div class="row">
+          <div><div class="h">Éclairage</div><div class="small">${esc(label)}</div></div>
+          <button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on}" aria-label="Éclairage de la piscine" data-toggle="${esc(v.light)}"><span></span></button>
+        </div>
+        ${dimmable ? `<div class="row gap top">
+          <label class="small lbl" for="lum">Luminosité</label>
+          <input id="lum" type="range" min="1" max="100" step="1" value="${bright}" data-bright="${esc(v.light)}">
+          <b class="val">${on ? bright + " %" : "—"}</b>
+        </div>` : ""}
+        ${effects.length ? `<div class="scenes">${effects.slice(0, 12).map((fx) =>
+          `<button class="chip round ${on && fx === effect ? "on" : ""}" aria-pressed="${fx === effect}" data-effect="${esc(v.light)}" data-option="${esc(fx)}"><span class="swatch" style="background:${sceneColor(fx)}"></span>${esc(fx)}</button>`).join("")}</div>` : ""}
+        ${v.lightTimer ? `<div class="row gap top"><span class="small lbl">Minuterie</span>${TIMERS.map((t) =>
+          `<button class="chip ${timer === t || (!timer && t === 0) ? "on" : ""}" data-number="${esc(v.lightTimer)}" data-value="${t}">${t ? t / 60 + " h" : "Off"}</button>`).join("")}</div>` : ""}
+      </div>`;
+  }
+
+  _footer(v) {
+    const chips = [];
+    if (v.flow) chips.push(`<button class="fchip" data-more="${esc(v.flow)}">${icon("wave", 14, "var(--vp-accent)")}${this._on(v.flow) ? "Débit OK" : "Pas de débit"}</button>`);
+    if (v.winter) chips.push(`<button class="fchip" data-more="${esc(v.winter)}">${icon("snow", 14)}Hivernage ${this._on(v.winter) ? "activé" : "désactivé"}</button>`);
+    const rssi = this._num(v.rssi);
+    if (v.rssi) chips.push(`<button class="fchip" data-more="${esc(v.rssi)}">${icon("wifi", 14)}Wi-Fi ${rssi === null ? "—" : this._fmt(rssi, 0) + " dBm"}</button>`);
+    if (v.cover) chips.push(`<button class="fchip" data-more="${esc(v.cover)}">${icon("cover", 14)}Couverture ${this._on(v.cover) ? "fermée" : "ouverte"}</button>`);
+    return chips.length ? `<div class="footer">${chips.join("")}</div>` : "";
+  }
+
+  /* ----------------------------- actions ----------------------------- */
+
+  _call(domain, service, data) {
+    return this._hass.callService(domain, service, data);
+  }
+
+  _onClick(ev) {
+    const el = ev.target.closest("button");
+    if (!el || el.disabled) return;
+    const d = el.dataset;
+    if (d.toggle) {
+      const on = this._on(d.toggle);
+      this._call("homeassistant", on ? "turn_off" : "turn_on", { entity_id: d.toggle });
+    } else if (d.select) {
+      const dom = d.select.split(".")[0];
+      this._call(dom, "select_option", { entity_id: d.select, option: d.option });
+    } else if (d.preset) {
+      this._call("fan", "set_preset_mode", { entity_id: d.preset, preset_mode: d.option });
+    } else if (d.press) {
+      const dom = d.press.split(".")[0];
+      this._call(dom, "press", { entity_id: d.press });
+    } else if (d.effect) {
+      this._call("light", "turn_on", { entity_id: d.effect, effect: d.option });
+    } else if (d.number) {
+      const dom = d.number.split(".")[0];
+      this._call(dom, "set_value", { entity_id: d.number, value: Number(d.value) });
+    } else if (d.config) {
+      if (this._open.has(d.config)) this._open.delete(d.config);
+      else this._open.add(d.config);
+      this._sig = null;
+      this._render();
+    } else if (d.num) {
+      this._numStep(d.num, Number(d.delta), d.default === undefined ? undefined : Number(d.default));
+    } else if (d.heatToggle) {
+      this._heatToggle(d.heatToggle);
+    } else if (d.heatStep) {
+      this._heatStep(Number(d.heatStep));
+    } else if (d.more) {
+      this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: d.more }, bubbles: true, composed: true }));
+    }
+  }
+
+  _numStep(eid, delta, dflt) {
+    const st = this._st(eid);
+    const cur = this._num(eid);
+    if (!st) return;
+    if (cur === null) {
+      if (dflt !== undefined) this._call(eid.split(".")[0], "set_value", { entity_id: eid, value: dflt });
+      return;
+    }
+    const min = Number(st.attributes.min ?? -Infinity), max = Number(st.attributes.max ?? Infinity);
+    const decimals = (String(Math.abs(delta)).split(".")[1] || "").length;
+    const next = Math.min(max, Math.max(min, Number((cur + delta).toFixed(decimals))));
+    if (next !== cur) this._call(eid.split(".")[0], "set_value", { entity_id: eid, value: next });
+  }
+
+  _onChange(ev) {
+    const el = ev.target;
+    if (el.dataset && el.dataset.bright) {
+      this._call("light", "turn_on", { entity_id: el.dataset.bright, brightness_pct: Number(el.value) });
+    }
+  }
+
+  _heatToggle(eid) {
+    const dom = eid.split(".")[0];
+    const st = this._st(eid);
+    if (dom === "climate") {
+      const on = st && st.state !== "off";
+      const modes = (st && st.attributes.hvac_modes) || [];
+      const mode = on ? "off" : modes.includes("heat") ? "heat" : modes.find((x) => x !== "off") || "heat";
+      this._call("climate", "set_hvac_mode", { entity_id: eid, hvac_mode: mode });
+    } else if (dom === "water_heater") {
+      this._call("water_heater", st && st.state !== "off" ? "turn_off" : "turn_on", { entity_id: eid });
+    } else {
+      this._call("homeassistant", this._on(eid) ? "turn_off" : "turn_on", { entity_id: eid });
+    }
+  }
+
+  _heatStep(delta) {
+    const eid = this._config.heat_pump;
+    const dom = eid.split(".")[0];
+    if (dom === "climate" || dom === "water_heater") {
+      const st = this._st(eid);
+      const cur = Number(st && st.attributes.temperature);
+      if (!Number.isFinite(cur)) return;
+      const min = Number(st.attributes.min_temp ?? 5), max = Number(st.attributes.max_temp ?? 40);
+      this._call(dom, "set_temperature", { entity_id: eid, temperature: Math.min(max, Math.max(min, cur + delta)) });
+    } else if (this._config.heat_setpoint) {
+      const sp = this._config.heat_setpoint;
+      const st = this._st(sp);
+      const cur = this._num(sp);
+      if (cur === null) return;
+      const min = Number(st.attributes.min ?? 5), max = Number(st.attributes.max ?? 40);
+      this._call(sp.split(".")[0], "set_value", { entity_id: sp, value: Math.min(max, Math.max(min, cur + delta)) });
+    }
+  }
+}
+
+const LABELS = {
+  title: "Titre",
+  pump: "Pompe de filtration (marche/arrêt)",
+  pump_mode: "Vitesse / mode de la pompe",
+  heat_pump: "Pompe à chaleur",
+  heat_setpoint: "Consigne de la PAC (si la PAC est un interrupteur)",
+  heat_temperature: "Température mesurée par la PAC",
+  light: "Éclairage de la piscine",
+  light_timer: "Minuterie de l'éclairage (minutes)",
+  ph_min: "pH min", ph_max: "pH max", ph_margin: "Marge orange",
+  orp_min: "Redox min", orp_max: "Redox max", orp_margin: "Marge orange",
+  temp_min: "Eau min", temp_max: "Eau max", temp_margin: "Marge orange",
+  ph: "pH", ph_setpoint: "Consigne pH", orp: "Redox", orp_setpoint: "Consigne redox", temperature: "Température de l'eau",
+  show_electrolyser: "Afficher l'électrolyseur", show_dosing: "Afficher le dosage", show_footer: "Afficher le pied de carte",
+};
+const HELPERS = {
+  pump_mode: "Un select, un input_select ou un ventilateur avec préréglages. Ex. : Éco / Normal / Boost.",
+  heat_pump: "Un thermostat (climate) ou un simple interrupteur.",
+  light_timer: "Facultatif : nombre de minutes avant extinction (VigiBrio : détecté automatiquement).",
+  ph: "Laisser vide pour la détection automatique (Vigipool Local).",
+};
+
+const STYLE = `
+:host{--vp-accent:var(--vp-accent-color,#0B6FB8);--vp-heat:#EA580C;--vp-green:rgba(34,197,94,.45);--vp-orange:rgba(249,115,22,.45);--vp-red:rgba(239,68,68,.45);
+  --vp-line:var(--divider-color,rgba(127,127,127,.2));--vp-soft:var(--secondary-background-color,rgba(127,127,127,.08));--vp-muted:var(--secondary-text-color,#64748B)}
+ha-card{overflow:hidden;color:var(--primary-text-color)}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0;text-align:inherit}
+button:focus-visible,input:focus-visible{outline:2px solid var(--vp-accent);outline-offset:2px}
+.head{display:flex;align-items:center;gap:14px;padding:18px 20px 14px}
+.logo{width:44px;height:44px;border-radius:12px;background:linear-gradient(135deg,#0B6FB8,#14B3C7);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.grow{flex:1;min-width:0}
+.title{font-size:19px;font-weight:700}
+.sub,.small{font-size:12.5px;color:var(--vp-muted)}
+.sub{display:flex;align-items:center;gap:6px;margin-top:2px}
+.dot{width:7px;height:7px;border-radius:50%;background:#16A34A;display:inline-block;flex-shrink:0}
+.dot.off{background:#DC2626}.dot.info{background:var(--vp-accent)}.dot.idle{background:var(--vp-muted)}
+.pill{display:flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;font-size:12.5px;font-weight:600;background:var(--vp-soft);color:var(--vp-muted);white-space:nowrap}
+.pill.ok{background:rgba(16,185,129,.14);color:#059669}.pill.warn{background:rgba(249,115,22,.15);color:#C2410C}
+.pill.bad{background:rgba(239,68,68,.14);color:#DC2626}.pill.info{background:rgba(11,111,184,.12);color:var(--vp-accent)}
+.gauges{display:grid;gap:10px;padding:0 20px 16px}
+.tile{display:block;width:100%;background:var(--vp-soft);border:1px solid var(--vp-line);border-radius:14px;padding:12px}
+.tile-label{font-size:12px;color:var(--vp-muted);font-weight:500}
+.tile-value{display:flex;align-items:baseline;gap:4px;margin-top:4px}
+.big{font-size:26px;font-weight:700;letter-spacing:-.02em}.unit{font-size:12px;color:var(--vp-muted);font-weight:500}
+.track{position:relative;height:6px;border-radius:3px;margin-top:10px}
+.mark{position:absolute;top:-4px;width:4px;height:14px;border-radius:2px;box-shadow:0 0 0 2px var(--card-background-color,#fff)}
+.mark.ok{background:#15803D}.mark.warn{background:#C2410C}.mark.bad{background:#B91C1C}
+.tile-hint{font-size:11.5px;color:var(--vp-muted);margin-top:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.section{border-top:1px solid var(--vp-line);padding:16px 20px}
+.row{display:flex;align-items:center;justify-content:space-between}
+.row.gap{gap:8px;justify-content:flex-start}.top{margin-top:12px}
+.h{font-size:14.5px;font-weight:600}
+.kpi{font-size:20px;font-weight:700}
+.bar-label{display:flex;justify-content:space-between;font-size:12px;color:var(--vp-muted);margin-top:12px}
+.bar-label b{color:var(--primary-text-color);font-weight:600}
+.bar{height:8px;border-radius:4px;background:var(--vp-soft);margin-top:6px;overflow:hidden}
+.fill{height:100%;border-radius:4px}.fill.accent{background:linear-gradient(90deg,#0B6FB8,#14B3C7)}
+.fill.amber{background:#F59E0B}.fill.bad{background:#DC2626}
+.seg{display:grid;gap:4px;background:var(--vp-soft);border-radius:12px;padding:4px;margin:14px 0 10px}
+.seg button{min-height:40px;border-radius:9px;font-size:12.5px;font-weight:600;color:var(--vp-muted);text-align:center}
+.seg button.on{background:var(--card-background-color,#fff);color:var(--vp-accent);box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:12px;font-size:13px;font-weight:600;border:1px solid var(--vp-line)}
+.btn.primary{background:var(--vp-accent);border-color:var(--vp-accent);color:#fff}
+.btn.sm{min-height:36px;padding:0 12px;font-size:12.5px;border-radius:10px}
+.box{display:flex;align-items:center;justify-content:space-between;border:1px solid var(--vp-line);border-radius:12px;padding:0 14px;min-height:44px;font-size:13px;color:var(--vp-muted)}
+.box b{color:var(--primary-text-color)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));column-gap:16px}
+.eq-grid{display:grid;gap:10px;margin-top:12px}
+.eq{border:1px solid var(--vp-line);border-radius:14px;padding:12px;min-width:0}
+.eq .small{margin-top:6px}
+.eq-title{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
+.heat-text{color:#C2410C;font-weight:600}
+.switch{position:relative;width:48px;height:28px;border-radius:999px;background:var(--vp-line);flex-shrink:0;transition:background .15s}
+.switch span{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}
+.switch.on{background:var(--vp-accent)}.switch.heat.on{background:var(--vp-heat)}.switch.on span{left:23px}
+.chips{display:grid;gap:4px;margin-top:10px}
+.chip{min-height:36px;padding:0 10px;border-radius:8px;font-size:12px;font-weight:600;border:1px solid var(--vp-line);color:var(--vp-muted);text-align:center}
+.chip.on{background:rgba(11,111,184,.12);color:var(--vp-accent);border-color:rgba(11,111,184,.45)}
+.chip.round{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:0 11px}
+.swatch{width:12px;height:12px;border-radius:50%;display:inline-block;flex-shrink:0;border:1px solid var(--vp-line)}
+.scenes{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.stepper{margin-top:10px}.stepper.dim{opacity:.45}
+.step{width:40px;height:40px;border-radius:10px;border:1px solid var(--vp-line);font-size:18px;text-align:center}
+.big2{font-size:22px;font-weight:700}
+.settings{display:grid;gap:10px;margin-top:2px}
+.setting{border:1px solid var(--vp-line);border-radius:12px;padding:10px 10px 10px}
+.setting-label{display:block;margin-bottom:8px}
+.setting .big2{font-size:19px}
+.hint{margin-top:10px}
+.gear{width:36px;height:36px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;color:var(--vp-muted);flex-shrink:0}
+.gear:hover,.gear.on{background:var(--vp-soft);color:var(--vp-accent)}
+.config{margin-top:12px;padding:12px;border-radius:14px;background:var(--vp-soft)}
+.config-title{font-size:12.5px;font-weight:600;margin-bottom:10px}
+.config-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.config .setting{background:var(--card-background-color,#fff)}
+.setting.wide{grid-column:1/-1}
+.step:disabled{opacity:.4;cursor:default}
+.lbl{width:74px;flex-shrink:0}
+input[type=range]{flex:1;accent-color:var(--vp-accent);height:28px;min-width:0}
+.val{width:44px;text-align:right;font-size:13px}
+.footer{display:flex;flex-wrap:wrap;gap:8px;padding:12px 20px 16px;border-top:1px solid var(--vp-line)}
+.fchip{display:inline-flex;align-items:center;gap:6px;font-size:12px;border:1px solid var(--vp-line);border-radius:999px;padding:5px 10px;color:var(--secondary-text-color)}
+.empty{display:flex;gap:14px;align-items:center;padding:20px;color:var(--vp-muted);font-size:14px;line-height:1.5}
+@media (max-width:420px){.gauges{grid-template-columns:1fr!important}.eq-grid{grid-template-columns:1fr!important}}
+`;
+
+if (!customElements.get("vigipool-card")) customElements.define("vigipool-card", VigipoolCard);
+window.customCards = window.customCards || [];
+if (!window.customCards.some((c) => c.type === "vigipool-card")) {
+  window.customCards.push({
+    type: "vigipool-card",
+    name: "Vigipool",
+    description: "Piscine Vigipool : pH, redox, électrolyseur, dosage, filtration, PAC et éclairage.",
+    preview: true,
+    documentationURL: "https://github.com/Geosr600/ha-vigipool-card",
+  });
+}
+console.info(`%c VIGIPOOL-CARD %c ${VERSION} `, "background:#0B6FB8;color:#fff;font-weight:700", "background:#14B3C7;color:#fff");
