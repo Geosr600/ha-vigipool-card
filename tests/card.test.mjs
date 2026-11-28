@@ -198,49 +198,37 @@ test("editor schema is exposed", () => {
 });
 
 
-test("electrolyser settings follow the mode", () => {
+test("electrolyser shows a one-line summary that follows the mode", () => {
   const w = setup();
   const text = (card) => card.shadowRoot.textContent.replace(/\s+/g, " ");
   const mode = (state) => ({ "select.mode": { state, attributes: { options: ["Arrêt", "Programmé", "Auto", "Régulé"] } } });
 
-  // Auto / Programmé: duration + power
   for (const m of ["Auto", "Programmé"]) {
     const card = mount(w, CONFIG, makeHass(mode(m)));
-    assert.match(text(card), /Durée de production − 8 h \+/);
-    assert.match(text(card), /Puissance − 100 % \+/);
-    assert.doesNotMatch(text(card), /Consigne redox/);
+    assert.match(text(card), /Durée 8 h · puissance 100 %/);
+    assert.match(text(card), /Production du jour/);
   }
-  // Régulé: redox setpoint + power, no daily duration bar
-  let hass = makeHass(mode("Régulé"));
-  let card = mount(w, CONFIG, hass);
-  assert.match(text(card), /Consigne redox − 700 mV \+/);
-  assert.match(text(card), /Puissance − 100 % \+/);
-  assert.doesNotMatch(text(card), /Durée de production/);
+  let card = mount(w, CONFIG, makeHass(mode("Régulé")));
+  assert.match(text(card), /Pilotée par le redox · consigne 700 mV · puissance 100 %/);
   assert.doesNotMatch(text(card), /Production du jour/);
-  assert.match(text(card), /Cible 700 mV/); // redox gauge hint uses the Zelia setpoint
-  card.shadowRoot.querySelector('[data-num="number.zelia_orp"][data-delta="10"]').click();
-  card.shadowRoot.querySelector('[data-num="number.power"][data-delta="10"]').click(); // already at max
-  card.shadowRoot.querySelector('[data-num="number.power"][data-delta="-10"]').click();
-  assert.deepEqual(hass.calls, [
-    ["number", "set_value", { entity_id: "number.zelia_orp", value: 710 }],
-    ["number", "set_value", { entity_id: "number.power", value: 90 }],
-  ]);
-  assert.ok(card.shadowRoot.querySelector('[data-num="number.power"][data-delta="10"]').disabled);
+  assert.match(text(card), /Cible 700 mV/);
 
-  // Arrêt: no settings, a hint
   card = mount(w, CONFIG, makeHass(mode("Arrêt")));
-  assert.equal(card.shadowRoot.querySelectorAll(".setting").length, 0);
   assert.match(text(card), /Électrolyse à l'arrêt/);
 
-  // Choc running: choc duration, stop button
-  hass = makeHass({ "switch.choc": { state: "on", attributes: {} } });
-  card = mount(w, CONFIG, hass);
-  assert.match(text(card), /Durée du choc − 24 h \+/);
-  assert.match(text(card), /Arrêter le choc/);
-  card.shadowRoot.querySelector('[data-num="number.choc_duration"][data-delta="-1"]').click();
-  assert.deepEqual(hass.calls.at(-1), ["number", "set_value", { entity_id: "number.choc_duration", value: 23 }]);
-});
+  // No steppers outside the ⚙ panel
+  for (const m of ["Auto", "Régulé"]) {
+    card = mount(w, CONFIG, makeHass(mode(m)));
+    assert.equal(card.shadowRoot.querySelectorAll(".setting").length, 0);
+  }
 
+  const hass = makeHass({ "switch.choc": { state: "on", attributes: {} } });
+  card = mount(w, CONFIG, hass);
+  assert.match(text(card), /Chloration choc · durée 24 h/);
+  assert.match(text(card), /Arrêter le choc/);
+  card.shadowRoot.querySelector('[data-toggle="switch.choc"]').click();
+  assert.deepEqual(hass.calls.at(-1), ["homeassistant", "turn_off", { entity_id: "switch.choc" }]);
+});
 
 test("⚙ buttons open the settings of the electrolyser and the pH regulation", () => {
   const w = setup();

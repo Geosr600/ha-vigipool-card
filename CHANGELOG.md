@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.0
+- Électrolyseur : les réglages − / + quittent l'affichage principal (ils sont dans ⚙) ; une ligne résume les réglages utiles au mode choisi (ex. « Pilotée par le redox · consigne 640 mV · puissance 100 % »).
+
 ## 0.3.0
 - Bouton ⚙ sur l'électrolyseur : puissance, durée de production, consigne redox, durée du choc, température d'arrêt, dureté de l'eau.
 - Bouton ⚙ sur la régulation pH (et le chlore liquide) : consigne, dose max par jour, contenance du bidon (réglable même s'il n'a jamais été configuré).
