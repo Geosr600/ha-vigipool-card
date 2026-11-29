@@ -26,6 +26,16 @@ Les modules de **Vigipool Local** (v0.4.0 ou plus) sont **détectés automatique
 
 ## Installation (HACS)
 
+**En un clic** (ouvre votre Home Assistant) :
+
+[![Ouvrir dans HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Geosr600&repository=ha-vigipool-card&category=plugin)
+
+Pensez aussi à installer l'intégration [Vigipool Local](https://github.com/Geosr600/ha-vigipool) :
+
+[![Ouvrir Vigipool Local dans HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Geosr600&repository=ha-vigipool&category=integration)
+
+**Ou à la main :**
+
 1. HACS → ⋮ → *Dépôts personnalisés* → `https://github.com/Geosr600/ha-vigipool-card`, catégorie **Tableau de bord**.
 2. Installer **Vigipool Card**, puis recharger la page (Ctrl+F5).
 3. Tableau de bord → *Modifier* → *Ajouter une carte* → **Vigipool**.
