@@ -93,9 +93,10 @@ test("auto-discovers Vigipool modules and renders every section", () => {
     "Éclairage", "Allumé · Lagon · 80 %", "s'éteint dans 2 h", "Débit OK", "Wi-Fi -49 dBm", "Couverture ouverte"]) {
     assert.ok(text.includes(s), `missing: ${s}`);
   }
-  // three gauges, each with a mark in the green zone
+  // three gauges: pH and redox in the green zone, water on the thermometer
   assert.equal(card.shadowRoot.querySelectorAll(".tile").length, 3);
-  assert.equal(card.shadowRoot.querySelectorAll(".mark.ok").length, 3);
+  assert.equal(card.shadowRoot.querySelectorAll(".mark.ok").length, 2);
+  assert.equal(card.shadowRoot.querySelectorAll(".mark.temp").length, 1);
 });
 
 test("zones: orange then red outside the ideal range, alert pill", () => {
@@ -292,6 +293,20 @@ test("water temperature: alert only when cold, never while wintering", () => {
   assert.match(pill(mount(w, CONFIG, makeHass({ "sensor.temp": st(14.5) }))), /Eau sous 15 °C/);
   assert.match(pill(mount(w, { ...CONFIG, temp_alert: 12.5 }, makeHass({ "sensor.temp": st(12) }))), /Eau sous 12,5 °C/);
   assert.equal(pill(mount(w, { ...CONFIG, temp_alert: 12.5 }, makeHass({ "sensor.temp": st(14) }))), "Eau équilibrée");
+
+  // The cold alert stays without flow, on the last measure
+  const noFlow = mount(w, CONFIG, makeHass({ "sensor.temp": st(9), "binary_sensor.flow": st("off") }));
+  assert.match(pill(noFlow), /Eau sous 15 °C/);
+  assert.equal(noFlow.shadowRoot.querySelectorAll(".tile.stale").length, 3);
+
+  // Thermometer: blue to red, no green / orange / red zone, neutral mark
+  for (const t of [6, 28.5, 38]) {
+    const tile = mount(w, CONFIG, makeHass({ "sensor.temp": st(t) })).shadowRoot.querySelectorAll(".tile")[2];
+    assert.match(tile.querySelector(".track").getAttribute("style"), /--vp-cold.*--vp-hot/);
+    assert.doesNotMatch(tile.querySelector(".track").getAttribute("style"), /--vp-green/);
+    assert.equal(tile.querySelectorAll(".mark.temp").length, 1);
+    assert.equal(tile.querySelectorAll(".mark.bad,.mark.warn,.mark.ok").length, 0);
+  }
 
   const winter = makeHass({ "sensor.temp": st(6), "switch.zelia_winter": st("on") });
   const card = mount(w, CONFIG, winter);
