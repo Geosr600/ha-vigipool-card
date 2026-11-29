@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+- Sans débit, les mesures sont grisées et marquées « Dernière mesure » : elles ne déclenchent plus d'alerte, et l'en-tête indique « Pas de débit ».
+- Température de l'eau : plus d'alerte « hors plage ». Une seule alerte, « Eau sous 15 °C » (seuil réglable, `temp_alert`), jamais pendant l'hivernage ; l'en-tête affiche alors « Hivernage ».
+- Le détail d'un défaut s'affiche dans l'en-tête (« Défaut Zelia VP : E3 »). La dose max atteinte n'est plus comptée deux fois.
+- Avec Vigipool Local 0.5.0 : âge des sondes pH et redox dans les réglages ⚙, liaison au cloud Vigipool en pied de carte.
+- Affichage plus fluide : la carte ne se reconstruit plus à chaque mise à jour (le focus, le curseur de luminosité et les animations sont conservés) et ne reparcourt plus toutes les entités de Home Assistant à chaque changement d'état.
+
 ## 0.4.1
 - Électrolyseur : ligne de résumé retirée ; la puissance, la tension et le courant de la cellule s'affichent sous le titre (« Zelia VP · Arrêt · 100 % · 23 V · 3,2 A »).
 
