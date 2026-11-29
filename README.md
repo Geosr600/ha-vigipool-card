@@ -10,13 +10,15 @@ Carte Home Assistant pour piloter sa piscine **Vigipool** : pH, redox, électrol
 
 ## Ce qu'elle affiche
 
-- **pH / Redox / Eau** : valeur, barre **rouge · orange · vert · orange · rouge** avec un repère, consigne. Plages réglables.
-- **État général** : « Eau équilibrée », « À surveiller » ou l'alerte en cours (défaut d'un module, dose max atteinte, mesure hors plage).
+- **pH / Redox** : valeur, barre **rouge · orange · vert · orange · rouge** avec un repère, consigne. Plages réglables.
+- **Eau** : thermomètre du **bleu** (froid) au **rouge** (chaud), étendue réglable.
+- **État général** : « Eau équilibrée », « À surveiller », « Hivernage », « Pas de débit » ou l'alerte en cours (défaut d'un module avec son code, dose max atteinte, pH ou redox hors plage, eau froide).
+- **Sans débit**, les mesures sont grisées et marquées « Dernière mesure ».
 - **Électrolyseur** (Zelia VP) : production, durée du jour, mode, choc, puissance.
 - **Dosage** (Phileo VP, Daisy, Oxeo…) : injection, dose du jour / maximum, **niveau du bidon** et jours restants, bouton **Bidon remplacé**.
 - **Filtration & chauffage** : pompe (marche/arrêt + vitesses) et **pompe à chaleur** (marche/arrêt + consigne), quelle que soit leur marque.
 - **Éclairage** : marche/arrêt, luminosité, ambiances, minuterie.
-- Débit, hivernage, signal Wi-Fi, couverture.
+- Débit, hivernage, signal Wi-Fi, couverture, liaison au cloud Vigipool, âge des sondes (dans ⚙).
 
 Chaque section n'apparaît que si l'équipement existe. Clic sur une valeur = fiche détaillée de l'entité. Thème clair/sombre automatique.
 
@@ -62,6 +64,7 @@ orp_margin: 50
 temp_min: 24
 temp_max: 30
 temp_margin: 3
+temp_alert: 15      # alerte « eau froide » sous ce seuil (sauf en hivernage)
 ```
 
 Les entités des mesures (`ph`, `ph_setpoint`, `orp`, `orp_setpoint`, `temperature`) peuvent aussi être imposées, par exemple pour une sonde d'une autre marque. `show_electrolyser`, `show_dosing`, `show_footer` : `false` pour masquer une partie.
