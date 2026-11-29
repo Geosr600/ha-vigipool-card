@@ -265,3 +265,143 @@ test("⚙ buttons open the settings of the electrolyser and the pH regulation", 
   root.querySelector('[data-config="ely"]').click();
   assert.equal(root.querySelectorAll(".config").length, 1);
 });
+
+const st = (state, attributes = {}) => ({ state: String(state), attributes });
+const pill = (card) => card.shadowRoot.querySelector(".pill").textContent.replace(/\s+/g, " ").trim();
+
+test("no flow: last measures are dimmed, labelled and raise no alert", () => {
+  const w = setup();
+  const hass = makeHass({ "binary_sensor.flow": st("off"), "sensor.orp": st(560) });
+  const card = mount(w, CONFIG, hass);
+  const tiles = [...card.shadowRoot.querySelectorAll(".tile")];
+  assert.equal(tiles.filter((t) => t.classList.contains("stale")).length, 3);
+  for (const t of tiles) assert.match(t.querySelector(".tile-hint").textContent, /^Dernière mesure$/);
+  assert.equal(pill(card), "Pas de débit");
+
+  // A measure picked by the user (another brand) does not depend on the Vigipool flow
+  const card2 = mount(w, { ...CONFIG, orp: "sensor.orp" }, hass);
+  assert.equal(card2.shadowRoot.querySelectorAll(".tile.stale").length, 2);
+  assert.match(pill(card2), /Mesure hors plage/);
+});
+
+test("water temperature: alert only when cold, never while wintering", () => {
+  const w = setup();
+  // Outside the comfort range but not cold: no alert, no warning
+  assert.equal(pill(mount(w, CONFIG, makeHass({ "sensor.temp": st(18) }))), "Eau équilibrée");
+  assert.equal(pill(mount(w, CONFIG, makeHass({ "sensor.temp": st(34) }))), "Eau équilibrée");
+  assert.match(pill(mount(w, CONFIG, makeHass({ "sensor.temp": st(14.5) }))), /Eau sous 15 °C/);
+  assert.match(pill(mount(w, { ...CONFIG, temp_alert: 12.5 }, makeHass({ "sensor.temp": st(12) }))), /Eau sous 12,5 °C/);
+  assert.equal(pill(mount(w, { ...CONFIG, temp_alert: 12.5 }, makeHass({ "sensor.temp": st(14) }))), "Eau équilibrée");
+
+  const winter = makeHass({ "sensor.temp": st(6), "switch.zelia_winter": st("on") });
+  const card = mount(w, CONFIG, winter);
+  assert.equal(pill(card), "Hivernage");
+  assert.match(card.shadowRoot.textContent, /Hivernage activé/);
+  // A real problem still wins over the wintering label
+  winter.states["sensor.ph"] = st(8.2);
+  assert.match(pill(mount(w, CONFIG, winter)), /Mesure hors plage/);
+});
+
+test("fault detail comes from the error sensor; max dose is not doubled", () => {
+  const w = setup();
+  const withError = (extra) => {
+    const hass = makeHass(extra);
+    hass.entities["sensor.zelia_error"] = { entity_id: "sensor.zelia_error", device_id: "d2", platform: "vigipool_local", translation_key: "error" };
+    hass.entities["sensor.phileo_error"] = { entity_id: "sensor.phileo_error", device_id: "d1", platform: "vigipool_local", translation_key: "error" };
+    return hass;
+  };
+  let card = mount(w, CONFIG, withError({ "binary_sensor.zelia_fault": st("on"), "sensor.zelia_error": st("E3+E5", { bits: [3, 5] }) }));
+  assert.match(pill(card), /^Défaut Zelia VP : E3\+E5$/);
+
+  card = mount(w, CONFIG, withError({
+    "binary_sensor.phileo_fault": st("on"), "binary_sensor.maxdose": st("on"),
+    "sensor.phileo_error": st("dose max journalière atteinte (E24)", { bits: [31] }),
+  }));
+  assert.equal(pill(card), "Dose max atteinte");
+
+  // No error sensor (older integration): plain message
+  card = mount(w, CONFIG, makeHass({ "binary_sensor.zelia_fault": st("on") }));
+  assert.equal(pill(card), "Défaut Zelia VP");
+});
+
+test("registries are scanned once, and updates keep the existing elements", () => {
+  const w = setup();
+  const hass = makeHass();
+  let scans = 0;
+  const entities = hass.entities;
+  Object.defineProperty(hass, "entities", { get() { scans++; return entities; } });
+  const card = mount(w, CONFIG, hass);
+  const root = card.shadowRoot;
+  const toggle = root.querySelector('[data-toggle="switch.aquagem"]');
+  const tile = root.querySelector(".tile");
+  const before = scans;
+
+  const next = { ...hass, states: { ...hass.states, "switch.aquagem": st("off", { friendly_name: "Aquagem InverPro" }), "sensor.ph": st(7.31) } };
+  Object.defineProperty(next, "entities", { get() { scans++; return entities; } });
+  card.hass = next;
+  // one identity check, no new walk through the registry
+  assert.ok(scans - before <= 2, `registry read ${scans - before} times`);
+  assert.equal(root.querySelector('[data-toggle="switch.aquagem"]'), toggle, "same element, so the transition plays");
+  assert.ok(!toggle.classList.contains("on"));
+  assert.equal(root.querySelector(".tile"), tile);
+  assert.match(tile.textContent, /7,31/);
+
+  // a new registry object triggers a rescan
+  const renamed = { ...next, entities: { ...entities } };
+  delete renamed.entities["sensor.cond"];
+  card.hass = renamed;
+  assert.doesNotMatch(root.textContent, /Conductivité/);
+
+  // sections can disappear and come back without leftovers
+  card.setConfig({ title: "Piscine" });
+  assert.ok(!root.textContent.includes("Éclairage"));
+  card.setConfig(CONFIG);
+  assert.equal(root.querySelectorAll('[data-toggle="light.piscine"]').length, 1);
+  assert.equal(root.querySelectorAll("ha-card").length, 1);
+});
+
+test("a focused slider is not overwritten by a state update", () => {
+  const w = setup();
+  const hass = makeHass();
+  const card = mount(w, CONFIG, hass);
+  const range = card.shadowRoot.querySelector('input[data-bright="light.piscine"]');
+  range.focus();
+  range.value = "35";
+  const dimmer = { ...hass.states["light.piscine"], attributes: { ...hass.states["light.piscine"].attributes, brightness: 128 } };
+  card.hass = { ...hass, states: { ...hass.states, "light.piscine": dimmer } };
+  assert.equal(range.value, "35");
+  range.blur();
+  card.hass = { ...hass, states: { ...hass.states, "light.piscine": { ...dimmer, attributes: { ...dimmer.attributes, brightness: 204 } } } };
+  assert.equal(card.shadowRoot.querySelector('input[data-bright="light.piscine"]').value, "80");
+});
+
+test("0.5.0 data: probe age in ⚙ and cloud link in the footer", () => {
+  const w = setup();
+  const hass = makeHass();
+  const add = (eid, device_id, key, state) => {
+    hass.entities[eid] = { entity_id: eid, device_id, platform: "vigipool_local", translation_key: key };
+    hass.states[eid] = state;
+  };
+  const daysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString();
+  add("sensor.ph_probe", "d1", "probe_date", st(daysAgo(311)));
+  add("sensor.orp_probe", "d3", "probe_date", st("unknown"));
+  add("binary_sensor.phileo_cloud", "d1", "server_on", st("on"));
+  add("binary_sensor.zelia_cloud", "d2", "server_on", st("off"));
+  const card = mount(w, CONFIG, hass);
+  const root = card.shadowRoot;
+  const text = () => root.textContent.replace(/\s+/g, " ");
+  assert.match(text(), /Cloud connecté/);
+  assert.equal(root.querySelector(".fchip[data-more^='binary_sensor.'][data-more$='_cloud']").dataset.more, "binary_sensor.phileo_cloud");
+  root.querySelector('[data-config="dose_Phileo VP"]').click();
+  assert.match(text(), /Sonde pH en service depuis 10 mois/);
+  root.querySelector('[data-config="ely"]').click();
+  assert.doesNotMatch(text(), /Sonde redox/, "unknown date is not shown");
+
+  hass.states["binary_sensor.phileo_cloud"] = st("off");
+  assert.match(mount(w, CONFIG, hass).shadowRoot.textContent, /Cloud déconnecté/);
+});
+
+test("version is the same in the source and package.json", () => {
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.match(SRC, new RegExp(`const VERSION = "${pkg.version.replace(/\./g, "\\.")}";`));
+});

@@ -8,7 +8,7 @@
  * heat pump, light) are picked in the editor.
  */
 
-const VERSION = "0.4.1";
+const VERSION = "0.5.0";
 const DOMAIN = "vigipool_local";
 
 /* ------------------------------------------------------------------ */
@@ -37,7 +37,7 @@ const ELECTROLYSER_KEYS = ["prod_chlore", "prod_state", "production", "duration_
   "duration_theo", "consigne_orp", "choc_duration", "temp_min_off", "water_hardness", "voltage", "current",
   "mode_ely", "mode_choc", "power_ely", "fault", "error"];
 const DOSING_KEYS = ["inject_on", "vol_24h", "vol_max_24h", "vol_bac", "tank_remaining", "tank_refilled",
-  "max_dose_reached", "fault", "ph_setpoint", "orp_setpoint"];
+  "max_dose_reached", "fault", "ph_setpoint", "orp_setpoint", "probe_date"];
 const DOSING_MODELS = {
   "Phileo VP": "Régulation pH", "Daisy pH": "Régulation pH",
   "Oxeo VP": "Chlore liquide", "Daisy OX": "Chlore liquide", "Lynx VP": "Injection",
@@ -76,6 +76,7 @@ const ICONS = {
   snow: '<path d="M12 2v20M4.9 6.5l14.2 11M19.1 6.5 4.9 17.5"/>',
   wifi: '<path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/>',
   cover: '<path d="M3 7h18M3 12h18M3 17h18"/>',
+  cloud: '<path d="M7 18a4 4 0 0 1-.6-7.95A6 6 0 0 1 18 9.5a4.25 4.25 0 0 1-.5 8.5H7z"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
 };
 const icon = (name, size = 16, color = "currentColor") =>
@@ -94,6 +95,37 @@ const sceneColor = (name) => {
   for (const [re, c] of SCENE_COLORS) if (re.test(name)) return c;
   return "conic-gradient(#EF4444,#F59E0B,#22C55E,#3B82F6,#A855F7,#EF4444)";
 };
+
+// Updates `from` in place so that it matches `to`: elements that stay keep
+// their identity (focus, CSS transitions, a slider being dragged).
+function morph(from, to, active) {
+  let a = from.firstChild, b = to.firstChild;
+  while (b) {
+    const nextB = b.nextSibling;
+    if (!a) {
+      from.appendChild(b);
+    } else {
+      const nextA = a.nextSibling;
+      if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) {
+        from.replaceChild(b, a);
+      } else if (a.nodeType === 1) {
+        for (const { name } of [...a.attributes]) if (!b.hasAttribute(name)) a.removeAttribute(name);
+        for (const { name, value } of [...b.attributes]) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+        if (a.nodeName === "INPUT" && a !== active) a.value = b.getAttribute("value") ?? "";
+        morph(a, b, active);
+      } else if (a.nodeValue !== b.nodeValue) {
+        a.nodeValue = b.nodeValue;
+      }
+      a = nextA;
+    }
+    b = nextB;
+  }
+  while (a) {
+    const next = a.nextSibling;
+    from.removeChild(a);
+    a = next;
+  }
+}
 
 /* ------------------------------------------------------------------ */
 /* Card                                                                */
@@ -140,6 +172,7 @@ class VigipoolCard extends HTMLElement {
               { name: "temp_max", selector: num(0, 40, 0.5, "°C") },
               { name: "temp_margin", selector: num(0.5, 10, 0.5, "°C") },
             ] },
+            { name: "temp_alert", selector: num(0, 30, 0.5, "°C") },
           ],
         },
         {
@@ -246,12 +279,29 @@ class VigipoolCard extends HTMLElement {
 
   _render() {
     if (!this.shadowRoot || !this._hass || !this._config) return;
-    const m = discover(this._hass);
-    const view = this._view(m);
+    const view = this._view(this._models());
     const sig = this._signature(view.ids);
     if (sig === this._sig) return;
     this._sig = sig;
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card>${this._html(view)}</ha-card>`;
+    if (!this._card) {
+      this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card></ha-card>`;
+      this._card = this.shadowRoot.querySelector("ha-card");
+    }
+    const next = document.createElement("template");
+    next.innerHTML = this._html(view);
+    morph(this._card, next.content, this.shadowRoot.activeElement);
+  }
+
+  // The registries only change when an entity or device is added, renamed or
+  // removed: rescan them then, not on every state update.
+  _models() {
+    const { entities, devices } = this._hass;
+    if (this._scan === undefined || this._scanEntities !== entities || this._scanDevices !== devices) {
+      this._scanEntities = entities;
+      this._scanDevices = devices;
+      this._scan = discover(this._hass);
+    }
+    return this._scan;
   }
 
   _view(m) {
@@ -279,6 +329,7 @@ class VigipoolCard extends HTMLElement {
     if (m["Zelia VP"] && this._config.show_electrolyser !== false) {
       v.ely = {};
       for (const k of ELECTROLYSER_KEYS) v.ely[k] = use(m["Zelia VP"][k]);
+      v.ely.orp_probe = use(m["Antea OX"] && m["Antea OX"].probe_date);
     }
     v.dosing = [];
     if (this._config.show_dosing !== false) {
@@ -290,17 +341,35 @@ class VigipoolCard extends HTMLElement {
       }
     }
     v.faults = [];
+    v.winters = [];
+    v.clouds = [];
     for (const [model, keys] of Object.entries(m)) {
-      if (keys.fault) { use(keys.fault); if (this._on(keys.fault)) v.faults.push(`Défaut ${model}`); }
-      if (keys.max_dose_reached) { use(keys.max_dose_reached); if (this._on(keys.max_dose_reached)) v.faults.push("Dose max atteinte"); }
+      const maxDose = !!use(keys.max_dose_reached) && this._on(keys.max_dose_reached);
+      if (use(keys.fault) && this._on(keys.fault)) {
+        const err = this._st(use(keys.error));
+        const bits = err && err.attributes.bits;
+        // The daily max dose also raises the fault flag: one line is enough.
+        const onlyMaxDose = maxDose && Array.isArray(bits) && bits.length === 1 && bits[0] === 31;
+        const detail = err && !UNAVAILABLE.has(err.state) && err.state !== "OK" ? ` : ${err.state}` : "";
+        if (!onlyMaxDose) v.faults.push(`Défaut ${model}${detail}`);
+      }
+      if (maxDose) v.faults.push("Dose max atteinte");
+      if (use(keys.winter_mode)) v.winters.push(keys.winter_mode);
+      if (use(keys.server_on)) v.clouds.push(keys.server_on);
     }
+    v.winterOn = v.winters.some((e) => this._on(e));
+    // Without flow the probes stop measuring and the integration keeps the last value.
+    v.noFlow = !!v.flow && !!this._st(v.flow) && this._st(v.flow).state === "off";
     v.anyModule = Object.keys(m).length > 0;
     v.offline = [v.ph, v.orp, v.temp].some((e) => e && this._st(e) && this._st(e).state === "unavailable");
     return v;
   }
 
-  _gauge(label, eid, unit, digits, lo, hi, margin, hint) {
+  // role: config key of the measure; one picked by the user is never "stale".
+  _gauge(role, v, label, eid, unit, digits, lo, hi, margin, hint) {
     const val = this._num(eid);
+    const stale = val !== null && v.noFlow && !this._config[role];
+    if (stale) hint = "Dernière mesure";
     const min = lo - 2 * margin, max = hi + 2 * margin;
     const pct = (x) => Math.max(0, Math.min(100, ((x - min) / (max - min)) * 100));
     const a = pct(lo - margin), b = pct(lo), c = pct(hi), d = pct(hi + margin);
@@ -308,8 +377,8 @@ class VigipoolCard extends HTMLElement {
     if (val !== null) level = val < lo - margin || val > hi + margin ? "bad" : val < lo || val > hi ? "warn" : "ok";
     const track = `background:linear-gradient(90deg,var(--vp-red) 0 ${a}%,var(--vp-orange) ${a}% ${b}%,var(--vp-green) ${b}% ${c}%,var(--vp-orange) ${c}% ${d}%,var(--vp-red) ${d}% 100%)`;
     const mark = val === null ? "" : `<div class="mark ${level}" style="left:calc(${pct(val)}% - 2px)"></div>`;
-    return { level, html: `
-      <button class="tile" data-more="${esc(eid)}" aria-label="${esc(label)}">
+    return { role, level, stale, html: `
+      <button class="tile${stale ? " stale" : ""}" data-more="${esc(eid)}" aria-label="${esc(label)}">
         <div class="tile-label">${esc(label)}</div>
         <div class="tile-value"><span class="big">${val === null ? "—" : this._fmt(val, digits)}</span><span class="unit">${esc(unit)}</span></div>
         <div class="track" style="${track}">${mark}</div>
@@ -324,26 +393,36 @@ class VigipoolCard extends HTMLElement {
     const gauges = [];
     if (v.ph) {
       const sp = this._num(v.phSet);
-      gauges.push(this._gauge("pH", v.ph, "", 2, this._cfg("ph_min", 7.0), this._cfg("ph_max", 7.4), this._cfg("ph_margin", 0.2),
+      gauges.push(this._gauge("ph", v, "pH", v.ph, "", 2, this._cfg("ph_min", 7.0), this._cfg("ph_max", 7.4), this._cfg("ph_margin", 0.2),
         sp !== null ? `Consigne ${this._fmt(sp, 2)}` : "&nbsp;"));
     }
     if (v.orp) {
       const sp = this._num(v.orpSet);
-      gauges.push(this._gauge("Redox", v.orp, "mV", 0, this._cfg("orp_min", 650), this._cfg("orp_max", 750), this._cfg("orp_margin", 50),
+      gauges.push(this._gauge("orp", v, "Redox", v.orp, "mV", 0, this._cfg("orp_min", 650), this._cfg("orp_max", 750), this._cfg("orp_margin", 50),
         sp !== null ? `Cible ${this._fmt(sp, 0)} mV` : "&nbsp;"));
     }
     if (v.temp) {
       const cond = this._num(v.cond);
-      gauges.push(this._gauge("Eau", v.temp, "°C", 1, this._cfg("temp_min", 24), this._cfg("temp_max", 30), this._cfg("temp_margin", 3),
+      gauges.push(this._gauge("temperature", v, "Eau", v.temp, "°C", 1, this._cfg("temp_min", 24), this._cfg("temp_max", 30), this._cfg("temp_margin", 3),
         cond !== null ? `Conductivité ${this._fmt(cond, 1)}` : "&nbsp;"));
     }
+    // Only fresh measures count. The water temperature is a comfort range:
+    // it raises a single alert, when the water gets cold outside wintering.
+    const live = gauges.filter((g) => !g.stale && g.level !== "none");
+    const chem = live.filter((g) => g.role !== "temperature");
     const alerts = [...v.faults];
-    if (gauges.some((g) => g.level === "bad")) alerts.push("Mesure hors plage");
-    const warn = gauges.some((g) => g.level === "warn");
+    if (chem.some((g) => g.level === "bad")) alerts.push("Mesure hors plage");
+    const cold = this._cfg("temp_alert", 15);
+    const water = this._num(v.temp);
+    if (!v.winterOn && water !== null && water < cold && live.some((g) => g.role === "temperature")) {
+      alerts.push(`Eau sous ${this._fmt(cold, Number.isInteger(cold) ? 0 : 1)} °C`);
+    }
     let pill;
-    if (alerts.length) pill = `<div class="pill bad">${icon("alert", 14)}${esc(alerts[0])}${alerts.length > 1 ? ` +${alerts.length - 1}` : ""}</div>`;
-    else if (warn) pill = `<div class="pill warn">À surveiller</div>`;
-    else if (gauges.some((g) => g.level === "ok")) pill = `<div class="pill ok">Eau équilibrée</div>`;
+    if (alerts.length) pill = `<div class="pill bad" title="${esc(alerts.join(" · "))}">${icon("alert", 14)}<span class="pill-text">${esc(alerts[0])}</span>${alerts.length > 1 ? ` +${alerts.length - 1}` : ""}</div>`;
+    else if (v.winterOn) pill = `<div class="pill info">${icon("snow", 14)}Hivernage</div>`;
+    else if (chem.some((g) => g.level === "warn")) pill = `<div class="pill warn">À surveiller</div>`;
+    else if (live.length) pill = `<div class="pill ok">Eau équilibrée</div>`;
+    else if (gauges.some((g) => g.stale)) pill = `<div class="pill">Pas de débit</div>`;
     else pill = `<div class="pill">En attente des mesures</div>`;
 
     const status = v.offline ? "Centrale injoignable"
@@ -391,6 +470,21 @@ class VigipoolCard extends HTMLElement {
           <span class="big2">${val === null ? (dflt === undefined ? "—" : "à régler") : this._fmt(val, digits)}<span class="unit"> ${val === null ? "" : esc(unit)}</span></span>
           <button class="step" aria-label="${esc(label)} : augmenter" data-num="${esc(eid)}" data-delta="${step}"${def} ${dis || (val !== null && val >= max) ? "disabled" : ""}>+</button>
         </div>
+      </div>`;
+  }
+
+  // Read-only tile of a ⚙ panel: how long a probe has been in service.
+  _ageSetting(eid, label) {
+    const st = this._st(eid);
+    const since = st && !UNAVAILABLE.has(st.state) ? Date.parse(st.state) : NaN;
+    if (!Number.isFinite(since)) return "";
+    const days = Math.max(0, Math.floor((Date.now() - since) / 86400000));
+    const months = Math.floor(days / 30.44);
+    const age = days < 60 ? `${days} jour${days > 1 ? "s" : ""}` : months < 24 ? `${months} mois` : `${Math.floor(days / 365.25)} ans`;
+    return `
+      <div class="setting">
+        <button class="small setting-label" data-more="${esc(eid)}">${esc(label)}</button>
+        <div class="big2">${age}</div>
       </div>`;
   }
 
@@ -447,6 +541,7 @@ class VigipoolCard extends HTMLElement {
           this._stepper(e.consigne_orp, "Consigne redox (mode Régulé)", "mV", 0, 10),
           this._stepper(e.choc_duration, "Durée du choc", "h", 0, 1),
           this._stepper(e.temp_min_off, "Arrêt sous", "°C", 1, 0.5),
+          this._ageSetting(e.orp_probe, "Sonde redox en service depuis"),
           this._chipsSetting(e.water_hardness, "Dureté de l'eau"),
         ]) : ""}
         ${e.duration_done && (kind === "time" || choc) ? `
@@ -485,6 +580,7 @@ class VigipoolCard extends HTMLElement {
           d.orp_setpoint ? this._stepper(d.orp_setpoint, "Consigne redox", "mV", 0, 10) : "",
           this._stepper(d.vol_max_24h, "Dose max par jour", "L", 1, 0.1),
           this._stepper(d.vol_bac, "Contenance du bidon", "L", 0, 1, 20),
+          d.ph_setpoint ? this._ageSetting(d.probe_date, "Sonde pH en service depuis") : "",
         ]) : ""}
         <div class="two">
           ${d.vol_24h ? `<div>
@@ -582,10 +678,15 @@ class VigipoolCard extends HTMLElement {
   _footer(v) {
     const chips = [];
     if (v.flow) chips.push(`<button class="fchip" data-more="${esc(v.flow)}">${icon("wave", 14, "var(--vp-accent)")}${this._on(v.flow) ? "Débit OK" : "Pas de débit"}</button>`);
-    if (v.winter) chips.push(`<button class="fchip" data-more="${esc(v.winter)}">${icon("snow", 14)}Hivernage ${this._on(v.winter) ? "activé" : "désactivé"}</button>`);
+    if (v.winter) chips.push(`<button class="fchip" data-more="${esc(v.winters.find((e) => this._on(e)) || v.winter)}">${icon("snow", 14)}Hivernage ${v.winterOn ? "activé" : "désactivé"}</button>`);
     const rssi = this._num(v.rssi);
     if (v.rssi) chips.push(`<button class="fchip" data-more="${esc(v.rssi)}">${icon("wifi", 14)}Wi-Fi ${rssi === null ? "—" : this._fmt(rssi, 0) + " dBm"}</button>`);
     if (v.cover) chips.push(`<button class="fchip" data-more="${esc(v.cover)}">${icon("cover", 14)}Couverture ${this._on(v.cover) ? "fermée" : "ouverte"}</button>`);
+    if (v.clouds.length) {
+      // Only the module acting as the hub is linked to the Vigipool cloud.
+      const linked = v.clouds.find((e) => this._on(e));
+      chips.push(`<button class="fchip" data-more="${esc(linked || v.clouds[0])}">${icon("cloud", 14)}Cloud ${linked ? "connecté" : "déconnecté"}</button>`);
+    }
     return chips.length ? `<div class="footer">${chips.join("")}</div>` : "";
   }
 
@@ -699,6 +800,7 @@ const LABELS = {
   ph_min: "pH min", ph_max: "pH max", ph_margin: "Marge orange",
   orp_min: "Redox min", orp_max: "Redox max", orp_margin: "Marge orange",
   temp_min: "Eau min", temp_max: "Eau max", temp_margin: "Marge orange",
+  temp_alert: "Alerte eau froide sous",
   ph: "pH", ph_setpoint: "Consigne pH", orp: "Redox", orp_setpoint: "Consigne redox", temperature: "Température de l'eau",
   show_electrolyser: "Afficher l'électrolyseur", show_dosing: "Afficher le dosage", show_footer: "Afficher le pied de carte",
 };
@@ -707,6 +809,7 @@ const HELPERS = {
   heat_pump: "Un thermostat (climate) ou un simple interrupteur.",
   light_timer: "Facultatif : nombre de minutes avant extinction (VigiBrio : détecté automatiquement).",
   ph: "Laisser vide pour la détection automatique (Vigipool Local).",
+  temp_alert: "Pas d'alerte de température quand l'hivernage est actif.",
 };
 
 const STYLE = `
@@ -724,10 +827,13 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--vp-accent);outl
 .dot{width:7px;height:7px;border-radius:50%;background:#16A34A;display:inline-block;flex-shrink:0}
 .dot.off{background:#DC2626}.dot.info{background:var(--vp-accent)}.dot.idle{background:var(--vp-muted)}
 .pill{display:flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;font-size:12.5px;font-weight:600;background:var(--vp-soft);color:var(--vp-muted);white-space:nowrap}
+.pill.bad{min-width:0;max-width:60%}.pill svg{flex-shrink:0}
+.pill-text{overflow:hidden;text-overflow:ellipsis}
 .pill.ok{background:rgba(16,185,129,.14);color:#059669}.pill.warn{background:rgba(249,115,22,.15);color:#C2410C}
 .pill.bad{background:rgba(239,68,68,.14);color:#DC2626}.pill.info{background:rgba(11,111,184,.12);color:var(--vp-accent)}
 .gauges{display:grid;gap:10px;padding:0 20px 16px}
 .tile{display:block;width:100%;background:var(--vp-soft);border:1px solid var(--vp-line);border-radius:14px;padding:12px}
+.tile.stale .tile-value,.tile.stale .track{opacity:.45}
 .tile-label{font-size:12px;color:var(--vp-muted);font-weight:500}
 .tile-value{display:flex;align-items:baseline;gap:4px;margin-top:4px}
 .big{font-size:26px;font-weight:700;letter-spacing:-.02em}.unit{font-size:12px;color:var(--vp-muted);font-weight:500}
