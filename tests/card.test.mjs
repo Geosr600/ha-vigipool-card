@@ -34,7 +34,7 @@ function makeHass(overrides = {}) {
     ent("select.mode", "d2", "mode_ely"), ent("switch.choc", "d2", "mode_choc"),
     ent("number.power", "d2", "power_ely"), ent("number.duration_theo", "d2", "duration_theo"),
     ent("number.zelia_orp", "d2", "consigne_orp"), ent("number.choc_duration", "d2", "choc_duration"),
-    ent("number.temp_min", "d2", "temp_min_off"), ent("select.hardness", "d2", "water_hardness"), ent("binary_sensor.zelia_fault", "d2", "fault"),
+    ent("number.temp_min", "d2", "temp_min_off"), ent("sensor.volt", "d2", "voltage"), ent("sensor.amp", "d2", "current"), ent("select.hardness", "d2", "water_hardness"), ent("binary_sensor.zelia_fault", "d2", "fault"),
     ent("switch.zelia_winter", "d2", "winter_mode"), ent("binary_sensor.cover", "d2", "cover"),
     ent("sensor.orp", "d3", "orp"), ent("binary_sensor.flow", "d3", "flow_on"),
   ]);
@@ -50,6 +50,7 @@ function makeHass(overrides = {}) {
     "switch.choc": s("off"), "number.power": s(100, { min: 0, max: 100, step: 1 }),
     "number.duration_theo": s(8, { min: 1, max: 24, step: 1 }), "number.zelia_orp": s(700, { min: 500, max: 800, step: 10 }),
     "number.choc_duration": s(24, { min: 1, max: 24, step: 1 }),
+    "sensor.volt": s(23), "sensor.amp": s(3.2),
     "number.temp_min": s(15, { min: 10, max: 25, step: 0.5 }),
     "select.hardness": s("Plutôt dure", { options: ["Très douce", "Douce", "Plutôt douce", "Plutôt dure", "Dure", "Très dure"] }), "binary_sensor.zelia_fault": s("off"),
     "switch.zelia_winter": s("off"), "binary_sensor.cover": s("off"),
@@ -198,33 +199,26 @@ test("editor schema is exposed", () => {
 });
 
 
-test("electrolyser shows a one-line summary that follows the mode", () => {
+test("electrolyser subtitle: model · state · power · voltage · current, no summary line", () => {
   const w = setup();
   const text = (card) => card.shadowRoot.textContent.replace(/\s+/g, " ");
   const mode = (state) => ({ "select.mode": { state, attributes: { options: ["Arrêt", "Programmé", "Auto", "Régulé"] } } });
 
-  for (const m of ["Auto", "Programmé"]) {
-    const card = mount(w, CONFIG, makeHass(mode(m)));
-    assert.match(text(card), /Durée 8 h · puissance 100 %/);
-    assert.match(text(card), /Production du jour/);
-  }
-  let card = mount(w, CONFIG, makeHass(mode("Régulé")));
-  assert.match(text(card), /Pilotée par le redox · consigne 700 mV · puissance 100 %/);
-  assert.doesNotMatch(text(card), /Production du jour/);
-  assert.match(text(card), /Cible 700 mV/);
+  let card = mount(w, CONFIG, makeHass());
+  assert.match(text(card), /Zelia VP · Production · 100 % · 23 V · 3,2 A/);
+  card = mount(w, CONFIG, makeHass({ "sensor.prod_state": { state: "Arrêt", attributes: {} } }));
+  assert.match(text(card), /Zelia VP · Arrêt · 100 % · 23 V · 3,2 A/);
 
-  card = mount(w, CONFIG, makeHass(mode("Arrêt")));
-  assert.match(text(card), /Électrolyse à l'arrêt/);
-
-  // No steppers outside the ⚙ panel
-  for (const m of ["Auto", "Régulé"]) {
+  for (const m of ["Arrêt", "Auto", "Régulé"]) {
     card = mount(w, CONFIG, makeHass(mode(m)));
+    assert.doesNotMatch(text(card), /Pilotée par le redox|Électrolyse à l'arrêt|Durée 8 h · puissance/);
     assert.equal(card.shadowRoot.querySelectorAll(".setting").length, 0);
   }
+  assert.doesNotMatch(text(mount(w, CONFIG, makeHass(mode("Régulé")))), /Production du jour/);
 
   const hass = makeHass({ "switch.choc": { state: "on", attributes: {} } });
   card = mount(w, CONFIG, hass);
-  assert.match(text(card), /Chloration choc · durée 24 h/);
+  assert.match(text(card), /Zelia VP · Chloration choc · 100 %/);
   assert.match(text(card), /Arrêter le choc/);
   card.shadowRoot.querySelector('[data-toggle="switch.choc"]').click();
   assert.deepEqual(hass.calls.at(-1), ["homeassistant", "turn_off", { entity_id: "switch.choc" }]);
