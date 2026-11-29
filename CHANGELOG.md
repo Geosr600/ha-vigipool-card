@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.1
+- Électrolyseur : ligne de résumé retirée ; la puissance, la tension et le courant de la cellule s'affichent sous le titre (« Zelia VP · Arrêt · 100 % · 23 V · 3,2 A »).
+
 ## 0.4.0
 - Électrolyseur : les réglages − / + quittent l'affichage principal (ils sont dans ⚙) ; une ligne résume les réglages utiles au mode choisi (ex. « Pilotée par le redox · consigne 640 mV · puissance 100 % »).
 

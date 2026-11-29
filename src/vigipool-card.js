@@ -8,7 +8,7 @@
  * heat pump, light) are picked in the editor.
  */
 
-const VERSION = "0.4.0";
+const VERSION = "0.4.1";
 const DOMAIN = "vigipool_local";
 
 /* ------------------------------------------------------------------ */
@@ -34,7 +34,7 @@ const ROLES = {
 };
 
 const ELECTROLYSER_KEYS = ["prod_chlore", "prod_state", "production", "duration_done", "duration_target",
-  "duration_theo", "consigne_orp", "choc_duration", "temp_min_off", "water_hardness",
+  "duration_theo", "consigne_orp", "choc_duration", "temp_min_off", "water_hardness", "voltage", "current",
   "mode_ely", "mode_choc", "power_ely", "fault", "error"];
 const DOSING_KEYS = ["inject_on", "vol_24h", "vol_max_24h", "vol_bac", "tank_remaining", "tank_refilled",
   "max_dose_reached", "fault", "ph_setpoint", "orp_setpoint"];
@@ -427,34 +427,18 @@ class VigipoolCard extends HTMLElement {
     const mode = this._st(e.mode_ely);
     const options = (mode && mode.attributes.options) || [];
     const kind = this._modeKind(mode && mode.state);
-    const label = choc ? "chloration choc" : state && !UNAVAILABLE.has(state.state) ? state.state.toLowerCase() : "—";
-
-    // One-line summary of the settings that matter in this mode (edit them with ⚙)
-    const val = (eid, unit, digits = 0) => {
-      const n = this._num(eid);
-      return n === null ? null : `${this._fmt(n, digits)} ${unit}`;
-    };
-    const parts = [];
-    const add = (label, v) => { if (v) parts.push(`${label} ${v}`); };
-    if (choc) {
-      parts.push("Chloration choc");
-      add("durée", val(e.choc_duration, "h"));
-    } else if (kind === "time") {
-      add("Durée", val(e.duration_theo, "h"));
-      add("puissance", val(e.power_ely, "%"));
-    } else if (kind === "reg") {
-      parts.push("Pilotée par le redox");
-      add("consigne", val(e.consigne_orp, "mV"));
-      add("puissance", val(e.power_ely, "%"));
-    } else if (kind === "off") {
-      parts.push("Électrolyse à l'arrêt");
-    }
-    const hint = parts.join(" · ");
+    const label = choc ? "Chloration choc" : state && !UNAVAILABLE.has(state.state) ? state.state : "—";
+    // Subtitle: Zelia VP · state · power · cell voltage · cell current
+    const sub = ["Zelia VP", label];
+    const pw = this._num(e.power_ely), volt = this._num(e.voltage), amp = this._num(e.current);
+    if (pw !== null) sub.push(`${this._fmt(pw, 0)} %`);
+    if (volt !== null) sub.push(`${this._fmt(volt, 0)} V`);
+    if (amp !== null) sub.push(`${this._fmt(amp, 1)} A`);
 
     return `
       <div class="section">
         <div class="row">
-          <div><div class="h">Électrolyseur</div><div class="small">Zelia VP · ${esc(label)}</div></div>
+          <div><div class="h">Électrolyseur</div><div class="small">${esc(sub.join(" · "))}</div></div>
           <div class="row gap"><button class="kpi" data-more="${esc(e.prod_chlore)}">${prod === null ? "—" : this._fmt(prod, 0)}<span class="unit"> g/h</span></button>${this._gear("ely", "Réglages de l'électrolyseur")}</div>
         </div>
         ${this._open.has("ely") ? this._configPanel("Réglages de l'électrolyseur", [
@@ -471,7 +455,6 @@ class VigipoolCard extends HTMLElement {
         ${options.length ? `<div class="seg" role="group" aria-label="Mode d'électrolyse" style="grid-template-columns:repeat(${options.length},minmax(0,1fr))">
           ${options.map((o) => `<button class="${mode.state === o ? "on" : ""}" aria-pressed="${mode.state === o}" data-select="${esc(e.mode_ely)}" data-option="${esc(o)}">${esc(o)}</button>`).join("")}
         </div>` : ""}
-        ${hint && !this._open.has("ely") ? `<div class="small hint">${esc(hint)}</div>` : ""}
         ${e.mode_choc ? `<div class="row gap top">
           <button class="btn ${choc ? "primary" : ""}" aria-pressed="${choc}" data-toggle="${esc(e.mode_choc)}">${icon("bolt")}${choc ? "Arrêter le choc" : "Lancer un choc"}</button>
         </div>` : ""}
