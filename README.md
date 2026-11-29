@@ -10,7 +10,8 @@ Carte Home Assistant pour piloter sa piscine **Vigipool** : pH, redox, électrol
 
 ## Ce qu'elle affiche
 
-- **pH / Redox / Eau** : valeur, barre **rouge · orange · vert · orange · rouge** avec un repère, consigne. Plages réglables.
+- **pH / Redox** : valeur, barre **rouge · orange · vert · orange · rouge** avec un repère, consigne. Plages réglables.
+- **Eau** : thermomètre du **bleu** (froid) au **rouge** (chaud), étendue réglable.
 - **État général** : « Eau équilibrée », « À surveiller », « Hivernage », « Pas de débit » ou l'alerte en cours (défaut d'un module avec son code, dose max atteinte, pH ou redox hors plage, eau froide).
 - **Sans débit**, les mesures sont grisées et marquées « Dernière mesure ».
 - **Électrolyseur** (Zelia VP) : production, durée du jour, mode, choc, puissance.

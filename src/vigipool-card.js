@@ -155,7 +155,7 @@ class VigipoolCard extends HTMLElement {
           ],
         },
         {
-          type: "expandable", name: "", title: "Plages idéales (zones verte / orange / rouge)", icon: "mdi:tune",
+          type: "expandable", name: "", title: "Plages idéales et échelle de température", icon: "mdi:tune",
           schema: [
             { type: "grid", name: "", schema: [
               { name: "ph_min", selector: num(6, 8, 0.05) },
@@ -366,17 +366,23 @@ class VigipoolCard extends HTMLElement {
   }
 
   // role: config key of the measure; one picked by the user is never "stale".
-  _gauge(role, v, label, eid, unit, digits, lo, hi, margin, hint) {
+  // floor: lowest value the scale must still show (thermometer only).
+  _gauge(role, v, label, eid, unit, digits, lo, hi, margin, hint, floor = Infinity) {
     const val = this._num(eid);
     const stale = val !== null && v.noFlow && !this._config[role];
     if (stale) hint = "Dernière mesure";
-    const min = lo - 2 * margin, max = hi + 2 * margin;
+    const min = Math.min(lo - 2 * margin, floor), max = hi + 2 * margin;
     const pct = (x) => Math.max(0, Math.min(100, ((x - min) / (max - min)) * 100));
     const a = pct(lo - margin), b = pct(lo), c = pct(hi), d = pct(hi + margin);
+    // The water temperature reads like a thermometer, from blue (cold) to red
+    // (hot): it has no good or bad zone, so it never changes the level.
+    const thermo = role === "temperature";
     let level = "none";
-    if (val !== null) level = val < lo - margin || val > hi + margin ? "bad" : val < lo || val > hi ? "warn" : "ok";
-    const track = `background:linear-gradient(90deg,var(--vp-red) 0 ${a}%,var(--vp-orange) ${a}% ${b}%,var(--vp-green) ${b}% ${c}%,var(--vp-orange) ${c}% ${d}%,var(--vp-red) ${d}% 100%)`;
-    const mark = val === null ? "" : `<div class="mark ${level}" style="left:calc(${pct(val)}% - 2px)"></div>`;
+    if (val !== null) level = thermo ? "ok" : val < lo - margin || val > hi + margin ? "bad" : val < lo || val > hi ? "warn" : "ok";
+    const track = thermo
+      ? "background:linear-gradient(90deg,var(--vp-cold),var(--vp-cool),var(--vp-mild),var(--vp-warm),var(--vp-hot))"
+      : `background:linear-gradient(90deg,var(--vp-red) 0 ${a}%,var(--vp-orange) ${a}% ${b}%,var(--vp-green) ${b}% ${c}%,var(--vp-orange) ${c}% ${d}%,var(--vp-red) ${d}% 100%)`;
+    const mark = val === null ? "" : `<div class="mark ${thermo ? "temp" : level}" style="left:calc(${pct(val)}% - 2px)"></div>`;
     return { role, level, stale, html: `
       <button class="tile${stale ? " stale" : ""}" data-more="${esc(eid)}" aria-label="${esc(label)}">
         <div class="tile-label">${esc(label)}</div>
@@ -404,17 +410,18 @@ class VigipoolCard extends HTMLElement {
     if (v.temp) {
       const cond = this._num(v.cond);
       gauges.push(this._gauge("temperature", v, "Eau", v.temp, "°C", 1, this._cfg("temp_min", 24), this._cfg("temp_max", 30), this._cfg("temp_margin", 3),
-        cond !== null ? `Conductivité ${this._fmt(cond, 1)}` : "&nbsp;"));
+        cond !== null ? `Conductivité ${this._fmt(cond, 1)}` : "&nbsp;", this._cfg("temp_alert", 15) - 5));
     }
-    // Only fresh measures count. The water temperature is a comfort range:
-    // it raises a single alert, when the water gets cold outside wintering.
+    // Only fresh pH / redox measures count. The water temperature raises a
+    // single alert, when the water gets cold outside wintering, even without
+    // flow (the last measure is then the best one available).
     const live = gauges.filter((g) => !g.stale && g.level !== "none");
     const chem = live.filter((g) => g.role !== "temperature");
     const alerts = [...v.faults];
     if (chem.some((g) => g.level === "bad")) alerts.push("Mesure hors plage");
     const cold = this._cfg("temp_alert", 15);
     const water = this._num(v.temp);
-    if (!v.winterOn && water !== null && water < cold && live.some((g) => g.role === "temperature")) {
+    if (!v.winterOn && water !== null && water < cold) {
       alerts.push(`Eau sous ${this._fmt(cold, Number.isInteger(cold) ? 0 : 1)} °C`);
     }
     let pill;
@@ -799,7 +806,7 @@ const LABELS = {
   light_timer: "Minuterie de l'éclairage (minutes)",
   ph_min: "pH min", ph_max: "pH max", ph_margin: "Marge orange",
   orp_min: "Redox min", orp_max: "Redox max", orp_margin: "Marge orange",
-  temp_min: "Eau min", temp_max: "Eau max", temp_margin: "Marge orange",
+  temp_min: "Eau min", temp_max: "Eau max", temp_margin: "Marge",
   temp_alert: "Alerte eau froide sous",
   ph: "pH", ph_setpoint: "Consigne pH", orp: "Redox", orp_setpoint: "Consigne redox", temperature: "Température de l'eau",
   show_electrolyser: "Afficher l'électrolyseur", show_dosing: "Afficher le dosage", show_footer: "Afficher le pied de carte",
@@ -810,10 +817,12 @@ const HELPERS = {
   light_timer: "Facultatif : nombre de minutes avant extinction (VigiBrio : détecté automatiquement).",
   ph: "Laisser vide pour la détection automatique (Vigipool Local).",
   temp_alert: "Pas d'alerte de température quand l'hivernage est actif.",
+  temp_min: "Eau min, max et marge règlent l'étendue du thermomètre (du bleu au rouge), qui descend toujours 5 °C sous le seuil d'alerte.",
 };
 
 const STYLE = `
 :host{--vp-accent:var(--vp-accent-color,#0B6FB8);--vp-heat:#EA580C;--vp-green:rgba(34,197,94,.45);--vp-orange:rgba(249,115,22,.45);--vp-red:rgba(239,68,68,.45);
+  --vp-cold:rgba(37,99,235,.6);--vp-cool:rgba(56,189,248,.6);--vp-mild:rgba(250,204,21,.6);--vp-warm:rgba(249,115,22,.6);--vp-hot:rgba(220,38,38,.6);
   --vp-line:var(--divider-color,rgba(127,127,127,.2));--vp-soft:var(--secondary-background-color,rgba(127,127,127,.08));--vp-muted:var(--secondary-text-color,#64748B)}
 ha-card{overflow:hidden;color:var(--primary-text-color)}
 button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0;text-align:inherit}
@@ -839,7 +848,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--vp-accent);outl
 .big{font-size:26px;font-weight:700;letter-spacing:-.02em}.unit{font-size:12px;color:var(--vp-muted);font-weight:500}
 .track{position:relative;height:6px;border-radius:3px;margin-top:10px}
 .mark{position:absolute;top:-4px;width:4px;height:14px;border-radius:2px;box-shadow:0 0 0 2px var(--card-background-color,#fff)}
-.mark.ok{background:#15803D}.mark.warn{background:#C2410C}.mark.bad{background:#B91C1C}
+.mark.temp{background:var(--primary-text-color,#0F172A)}.mark.ok{background:#15803D}.mark.warn{background:#C2410C}.mark.bad{background:#B91C1C}
 .tile-hint{font-size:11.5px;color:var(--vp-muted);margin-top:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .section{border-top:1px solid var(--vp-line);padding:16px 20px}
 .row{display:flex;align-items:center;justify-content:space-between}
