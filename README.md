@@ -17,14 +17,15 @@ Carte Home Assistant pour piloter sa piscine **Vigipool** : pH, redox, électrol
 - **Électrolyseur** (Zelia VP) : production, durée du jour, mode, choc, puissance.
 - **Dosage** (Phileo VP, Daisy, Oxeo…) : injection, dose du jour / maximum, **niveau du bidon** et jours restants, bouton **Bidon remplacé**.
 - **Filtration & chauffage** : pompe (marche/arrêt + vitesses) et **pompe à chaleur** (marche/arrêt + consigne), quelle que soit leur marque.
-- **Éclairage** : marche/arrêt, luminosité, ambiances, minuterie.
+- **Éclairage** : marche/arrêt (ou modes), luminosité ou intensité, couleurs et séquences (Tild VP, Antea M), vitesse des séquences, minuterie.
+- **Auxiliaires** (Tild VP, Antea M) : type configuré, état, marche/arrêt ou modes.
 - Débit, hivernage, signal Wi-Fi, couverture, liaison au cloud Vigipool, âge des sondes (dans ⚙).
 
 Chaque section n'apparaît que si l'équipement existe. Clic sur une valeur = fiche détaillée de l'entité. Thème clair/sombre automatique.
 
 ## Compatibilité
 
-Les modules de **Vigipool Local** (v0.4.0 ou plus) sont **détectés automatiquement** : Phileo VP, Zelia VP, Antea OX, Oxeo VP, Ofix VP, Daisy pH/OX, Antea M/VS, Tild VP, Lynx VP, VigiBrio. La pompe, la PAC et l'éclairage peuvent être n'importe quelle entité Home Assistant.
+Les modules de **Vigipool Local** (v0.4.0 ou plus ; v0.6.0 pour les couleurs et les auxiliaires) sont **détectés automatiquement** : Phileo VP, Zelia VP, Antea OX, Oxeo VP, Ofix VP, Daisy pH/OX, Antea M/VS, Tild VP, Lynx VP, VigiBrio. La pompe, la PAC et l'éclairage peuvent être n'importe quelle entité Home Assistant.
 
 ## Installation (HACS)
 
@@ -67,7 +68,7 @@ temp_margin: 3
 temp_alert: 15      # alerte « eau froide » sous ce seuil (sauf en hivernage)
 ```
 
-Les entités des mesures (`ph`, `ph_setpoint`, `orp`, `orp_setpoint`, `temperature`) peuvent aussi être imposées, par exemple pour une sonde d'une autre marque. `show_electrolyser`, `show_dosing`, `show_footer` : `false` pour masquer une partie.
+Les entités des mesures (`ph`, `ph_setpoint`, `orp`, `orp_setpoint`, `temperature`) peuvent aussi être imposées, par exemple pour une sonde d'une autre marque. `show_electrolyser`, `show_dosing`, `show_auxiliaries`, `show_footer` : `false` pour masquer une partie.
 
 ## Développement
 

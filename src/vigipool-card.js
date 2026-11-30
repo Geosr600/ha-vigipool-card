@@ -8,7 +8,7 @@
  * heat pump, light) are picked in the editor.
  */
 
-const VERSION = "0.5.0";
+const VERSION = "0.6.0";
 const DOMAIN = "vigipool_local";
 
 /* ------------------------------------------------------------------ */
@@ -26,12 +26,24 @@ const ROLES = {
   flow: [["Antea OX", "flow_on"], ["Phileo VP", "flow_on"], ["Zelia VP", "flow_on"], ["Ofix VP", "flow_on"]],
   cover: [["Zelia VP", "cover"]],
   winter: [["Zelia VP", "winter_mode"], ["Phileo VP", "winter_mode"], ["Antea OX", "winter_mode"]],
-  rssi: [["Phileo VP", "rssi"], ["Tild VP", "rssi"], ["Ofix VP", "rssi"], ["Zelia VP", "rssi"], ["Antea OX", "rssi"]],
+  rssi: [["Phileo VP", "rssi"], ["Tild VP", "rssi"], ["Ofix VP", "rssi"], ["Zelia VP", "rssi"], ["Antea OX", "rssi"], ["Antea M", "rssi"]],
   pump: [["Tild VP", "filtration"]],
   pump_mode: [["Antea VS", "filt_mode"], ["Antea M", "filt_mode"]],
+  pump_state: [["Antea M", "filt_state"]],
   light: [["VigiBrio", "light"], ["Tild VP", "light"]],
+  light_mode: [["Antea M", "light_mode"]],
+  light_state: [["Antea M", "light_state"]],
+  light_code: [["Tild VP", "light_code"], ["Antea M", "light_code"]],
+  light_level: [["Tild VP", "light_bright"], ["Antea M", "light_bright"]],
+  light_speed: [["Tild VP", "light_speed"], ["Antea M", "light_speed"]],
   light_timer: [["VigiBrio", "light_timer"]],
 };
+// Auxiliary outputs: [model, control key (switch or mode select), state key]
+const AUXILIARIES = [
+  ["Tild VP", "auxiliary", "aux_state"],
+  ["Antea M", "aux1_mode", "aux1_state"],
+  ["Antea M", "aux2_mode", "aux2_state"],
+];
 
 const ELECTROLYSER_KEYS = ["prod_chlore", "prod_state", "production", "duration_done", "duration_target",
   "duration_theo", "consigne_orp", "choc_duration", "temp_min_off", "water_hardness", "voltage", "current",
@@ -83,8 +95,11 @@ const icon = (name, size = 16, color = "currentColor") =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 
 const SCENE_COLORS = [
-  [/blanc|white|froid|cold|warm|chaud/i, "#F8FAFC"],
-  [/bleu|blue|lagon|lagoon|ocean|océan/i, "#06B6D4"],
+  [/s[ée]quence|favori/i, null],
+  [/chaud|warm/i, "#FDE68A"],
+  [/blanc|white|froid|cold/i, "#F8FAFC"],
+  [/^bleu$|^blue$/i, "#3B82F6"],
+  [/bleu|blue|lagon|lagoon|ocean|océan|cyan/i, "#06B6D4"],
   [/vert|green|émeraude|emerald/i, "#10B981"],
   [/rose|pink|magenta/i, "#EC4899"],
   [/rouge|red/i, "#EF4444"],
@@ -92,7 +107,7 @@ const SCENE_COLORS = [
   [/jaune|yellow|orange/i, "#F59E0B"],
 ];
 const sceneColor = (name) => {
-  for (const [re, c] of SCENE_COLORS) if (re.test(name)) return c;
+  for (const [re, c] of SCENE_COLORS) if (re.test(name)) { if (c) return c; break; }
   return "conic-gradient(#EF4444,#F59E0B,#22C55E,#3B82F6,#A855F7,#EF4444)";
 };
 
@@ -191,6 +206,7 @@ class VigipoolCard extends HTMLElement {
             { name: "show_electrolyser", selector: { boolean: {} } },
             { name: "show_dosing", selector: { boolean: {} } },
             { name: "show_footer", selector: { boolean: {} } },
+            { name: "show_auxiliaries", selector: { boolean: {} } },
           ],
         },
       ],
@@ -320,11 +336,24 @@ class VigipoolCard extends HTMLElement {
     v.rssi = use(this._role("rssi", m));
     v.pump = use(this._role("pump", m));
     v.pumpMode = use(this._role("pump_mode", m));
+    v.pumpState = use(this._role("pump_state", m));
     v.heat = use(this._config.heat_pump);
     v.heatSet = use(this._config.heat_setpoint);
     v.heatTemp = use(this._config.heat_temperature);
     v.light = use(this._role("light", m));
     v.lightTimer = use(this._role("light_timer", m));
+    v.lightMode = use(this._role("light_mode", m));
+    v.lightState = use(this._role("light_state", m));
+    v.lightCode = use(this._role("light_code", m));
+    v.lightLevel = use(this._role("light_level", m));
+    v.lightSpeed = use(this._role("light_speed", m));
+    v.aux = [];
+    if (this._config.show_auxiliaries !== false) {
+      for (const [model, ctrl, state] of AUXILIARIES) {
+        const keys = m[model];
+        if (keys && keys[ctrl]) v.aux.push({ ctrl: use(keys[ctrl]), state: use(keys[state]) });
+      }
+    }
     v.ely = null;
     if (m["Zelia VP"] && this._config.show_electrolyser !== false) {
       v.ely = {};
@@ -433,7 +462,7 @@ class VigipoolCard extends HTMLElement {
     else pill = `<div class="pill">En attente des mesures</div>`;
 
     const status = v.offline ? "Centrale injoignable"
-      : v.pump ? (this._on(v.pump) ? "Centrale en ligne · filtration en marche" : "Centrale en ligne · filtration arrêtée")
+      : v.pump || v.pumpState ? (this._on(v.pump || v.pumpState) ? "Centrale en ligne · filtration en marche" : "Centrale en ligne · filtration arrêtée")
       : "Centrale en ligne";
 
     return `
@@ -449,7 +478,8 @@ class VigipoolCard extends HTMLElement {
       ${v.ely ? this._electrolyser(v.ely) : ""}
       ${v.dosing.map((d) => this._dosingHtml(d)).join("")}
       ${this._equipment(v)}
-      ${v.light ? this._lightHtml(v) : ""}
+      ${v.aux.length ? this._auxHtml(v) : ""}
+      ${v.light || v.lightMode || v.lightCode ? this._lightHtml(v) : ""}
       ${this._config.show_footer === false ? "" : this._footer(v)}`;
   }
 
@@ -610,7 +640,7 @@ class VigipoolCard extends HTMLElement {
     if (!v.pump && !v.pumpMode && !v.heat) return "";
     const tiles = [];
     if (v.pump || v.pumpMode) {
-      const on = v.pump ? this._on(v.pump) : true;
+      const on = v.pump ? this._on(v.pump) : v.pumpState ? this._on(v.pumpState) : true;
       const ps = this._st(v.pumpMode);
       let options = [], current = null, kind = null;
       if (ps) {
@@ -618,12 +648,12 @@ class VigipoolCard extends HTMLElement {
         if (dom === "fan") { options = ps.attributes.preset_modes || []; current = ps.attributes.preset_mode; kind = "fan"; }
         else { options = ps.attributes.options || []; current = ps.state; kind = "select"; }
       }
-      const name = v.pump ? (this._st(v.pump)?.attributes.friendly_name || "Pompe") : "Filtration";
+      const name = v.pump ? (this._st(v.pump)?.attributes.friendly_name || "Pompe") : v.pumpState && !on ? "Filtration arrêtée" : "Filtration";
       tiles.push(`
         <div class="eq">
           <div class="row"><div class="eq-title">${icon("fan", 18, "var(--vp-accent)")}Pompe</div>
             ${v.pump ? `<button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on}" aria-label="Pompe de filtration" data-toggle="${esc(v.pump)}"><span></span></button>` : ""}</div>
-          <div class="small">${esc(name)}${current ? " · " + esc(current) : on ? "" : " · arrêtée"}</div>
+          <div class="small">${esc(name)}${current ? " · " + esc(current) : on || !v.pump ? "" : " · arrêtée"}</div>
           ${options.length ? `<div class="chips" style="grid-template-columns:repeat(${Math.min(options.length, 3)},minmax(0,1fr))">${options.map((o) =>
             `<button class="chip ${o === current && on ? "on" : ""}" aria-pressed="${o === current}" data-${kind === "fan" ? "preset" : "select"}="${esc(v.pumpMode)}" data-option="${esc(o)}">${esc(o)}</button>`).join("")}</div>` : ""}
         </div>`);
@@ -655,31 +685,93 @@ class VigipoolCard extends HTMLElement {
 
   _lightHtml(v) {
     const st = this._st(v.light);
-    const on = this._on(v.light);
-    const modes = (st && st.attributes.supported_color_modes) || [];
-    const dimmable = modes.some((m) => m !== "onoff");
+    const modeSt = this._st(v.lightMode);
+    const modes = (modeSt && modeSt.attributes.options) || [];
+    const mode = modeSt && !UNAVAILABLE.has(modeSt.state) ? modeSt.state : null;
+    const on = v.light ? this._on(v.light) : v.lightState ? this._on(v.lightState) : !!mode && !/^off$/i.test(mode);
+    const colorModes = (st && st.attributes.supported_color_modes) || [];
+    const dimmable = colorModes.some((m) => m !== "onoff");
     const bright = st && st.attributes.brightness ? Math.round((st.attributes.brightness / 255) * 100) : 0;
-    const effects = (st && st.attributes.effect_list) || [];
-    const effect = st && st.attributes.effect;
+    // Scenes: the light's own effects, else the Vigipool colour / sequence select.
+    const codeSt = this._st(v.lightCode);
+    const fromCode = !(st && (st.attributes.effect_list || []).length) && !!codeSt;
+    const effects = fromCode ? codeSt.attributes.options || [] : (st && st.attributes.effect_list) || [];
+    const effect = fromCode ? (UNAVAILABLE.has(codeSt.state) ? null : codeSt.state) : st && st.attributes.effect;
+    const short = (fx) => String(fx).replace(/^s[ée]quence\s+/i, "");
+    const levelSt = this._st(v.lightLevel);
+    const level = levelSt && !UNAVAILABLE.has(levelSt.state) ? levelSt.state : null;
+    const speedSt = this._st(v.lightSpeed);
+    const isSequence = !!effect && /^s[ée]quence/i.test(effect);
     const timer = this._num(v.lightTimer);
     const TIMERS = [0, 60, 120, 240];
-    const label = on ? `Allumé${effect ? " · " + effect : ""}${dimmable ? " · " + bright + " %" : ""}${timer ? ` · s'éteint dans ${this._fmt(timer / 60, timer % 60 ? 1 : 0)} h` : ""}` : "Éteint";
+    const label = (on ? `Allumé${effect ? " · " + short(effect) : ""}${dimmable ? " · " + bright + " %" : level ? " · " + level : ""}${timer ? ` · s'éteint dans ${this._fmt(timer / 60, timer % 60 ? 1 : 0)} h` : ""}` : "Éteint")
+      + (!v.light && mode ? ` · mode ${mode}` : "");
+    const choice = (eid, stObj, cols) => {
+      const opts = (stObj && stObj.attributes.options) || [];
+      return opts.length ? `<div class="chips" style="grid-template-columns:repeat(${cols || opts.length},minmax(0,1fr))">${opts.map((o) =>
+        `<button class="chip ${o === stObj.state ? "on" : ""}" aria-pressed="${o === stObj.state}" data-select="${esc(eid)}" data-option="${esc(o)}">${esc(o)}</button>`).join("")}</div>` : "";
+    };
     return `
       <div class="section">
         <div class="row">
           <div><div class="h">Éclairage</div><div class="small">${esc(label)}</div></div>
-          <button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on}" aria-label="Éclairage de la piscine" data-toggle="${esc(v.light)}"><span></span></button>
+          ${v.light ? `<button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on}" aria-label="Éclairage de la piscine" data-toggle="${esc(v.light)}"><span></span></button>` : ""}
         </div>
+        ${!v.light && modes.length ? choice(v.lightMode, modeSt, Math.min(modes.length, 4)) : ""}
         ${dimmable ? `<div class="row gap top">
           <label class="small lbl" for="lum">Luminosité</label>
           <input id="lum" type="range" min="1" max="100" step="1" value="${bright}" data-bright="${esc(v.light)}">
           <b class="val">${on ? bright + " %" : "—"}</b>
         </div>` : ""}
-        ${effects.length ? `<div class="scenes">${effects.slice(0, 12).map((fx) =>
-          `<button class="chip round ${on && fx === effect ? "on" : ""}" aria-pressed="${fx === effect}" data-effect="${esc(v.light)}" data-option="${esc(fx)}"><span class="swatch" style="background:${sceneColor(fx)}"></span>${esc(fx)}</button>`).join("")}</div>` : ""}
+        ${effects.length ? `<div class="scenes">${effects.slice(0, fromCode ? 24 : 12).map((fx) =>
+          `<button class="chip round ${on && fx === effect ? "on" : ""}" aria-pressed="${fx === effect}" ${fromCode ? `data-select="${esc(v.lightCode)}"` : `data-effect="${esc(v.light)}"`} data-option="${esc(fx)}"><span class="swatch" style="background:${sceneColor(fx)}"></span>${esc(short(fx))}</button>`).join("")}</div>` : ""}
+        ${!dimmable && levelSt ? `<div class="row gap top"><span class="small lbl">Intensité</span><div class="grow">${choice(v.lightLevel, levelSt)}</div></div>` : ""}
+        ${speedSt && isSequence ? `<div class="row gap top"><span class="small lbl">Vitesse</span><div class="grow">${choice(v.lightSpeed, speedSt)}</div></div>` : ""}
         ${v.lightTimer ? `<div class="row gap top"><span class="small lbl">Minuterie</span>${TIMERS.map((t) =>
           `<button class="chip ${timer === t || (!timer && t === 0) ? "on" : ""}" data-number="${esc(v.lightTimer)}" data-value="${t}">${t ? t / 60 + " h" : "Off"}</button>`).join("")}</div>` : ""}
       </div>`;
+  }
+
+  // Friendly name without the device name in front ("Tild VP Auxiliaire" -> "Auxiliaire").
+  _shortName(eid, fallback) {
+    const st = this._st(eid);
+    let name = (st && st.attributes.friendly_name) || fallback;
+    const ent = this._hass && this._hass.entities && this._hass.entities[eid];
+    const dev = ent && this._hass.devices && this._hass.devices[ent.device_id];
+    const prefix = dev && (dev.name_by_user || dev.name);
+    if (prefix && name.startsWith(prefix + " ")) name = name.slice(prefix.length + 1);
+    return name ? name.charAt(0).toUpperCase() + name.slice(1) : fallback;
+  }
+
+  _auxHtml(v) {
+    const tiles = v.aux.map(({ ctrl, state }) => {
+      const st = this._st(ctrl);
+      const dom = ctrl.split(".")[0];
+      const name = this._shortName(ctrl, "Auxiliaire").replace(/^mode\s+a/i, "A");
+      const stateSt = this._st(state);
+      let on, status;
+      if (stateSt && !UNAVAILABLE.has(stateSt.state)) {
+        const isBinary = state.startsWith("binary_sensor.");
+        on = isBinary ? this._on(state) : !/^arr[êe]t$/i.test(stateSt.state);
+        status = isBinary ? (on ? "En marche" : "Arrêté") : stateSt.state;
+      } else if (dom === "switch") {
+        on = this._on(ctrl);
+        status = on ? "En marche" : "Arrêté";
+      } else {
+        on = !!st && !/^off$/i.test(st.state);
+        status = "";
+      }
+      const opts = dom === "select" ? (st && st.attributes.options) || [] : [];
+      return `
+        <div class="eq">
+          <div class="row"><div class="eq-title">${icon("bolt", 18, on ? "var(--vp-accent)" : "currentColor")}<button class="link" data-more="${esc(ctrl)}">${esc(name)}</button></div>
+            ${dom === "switch" ? `<button class="switch ${this._on(ctrl) ? "on" : ""}" role="switch" aria-checked="${this._on(ctrl)}" aria-label="${esc(name)}" data-toggle="${esc(ctrl)}"><span></span></button>` : ""}</div>
+          <div class="small">${esc(status || (st ? "Mode " + st.state : "—"))}</div>
+          ${opts.length ? `<div class="chips" style="grid-template-columns:repeat(${Math.min(opts.length, 4)},minmax(0,1fr))">${opts.map((o) =>
+            `<button class="chip ${o === st.state ? "on" : ""}" aria-pressed="${o === st.state}" data-select="${esc(ctrl)}" data-option="${esc(o)}">${esc(o)}</button>`).join("")}</div>` : ""}
+        </div>`;
+    });
+    return `<div class="section"><div class="h">Auxiliaires</div><div class="eq-grid" style="grid-template-columns:repeat(${Math.min(tiles.length, 2)},minmax(0,1fr))">${tiles.join("")}</div></div>`;
   }
 
   _footer(v) {
@@ -809,7 +901,7 @@ const LABELS = {
   temp_min: "Eau min", temp_max: "Eau max", temp_margin: "Marge",
   temp_alert: "Alerte eau froide sous",
   ph: "pH", ph_setpoint: "Consigne pH", orp: "Redox", orp_setpoint: "Consigne redox", temperature: "Température de l'eau",
-  show_electrolyser: "Afficher l'électrolyseur", show_dosing: "Afficher le dosage", show_footer: "Afficher le pied de carte",
+  show_electrolyser: "Afficher l'électrolyseur", show_dosing: "Afficher le dosage", show_footer: "Afficher le pied de carte", show_auxiliaries: "Afficher les auxiliaires",
 };
 const HELPERS = {
   pump_mode: "Un select, un input_select ou un ventilateur avec préréglages. Ex. : Éco / Normal / Boost.",
@@ -881,6 +973,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--vp-accent);outl
 .chip{min-height:36px;padding:0 10px;border-radius:8px;font-size:12px;font-weight:600;border:1px solid var(--vp-line);color:var(--vp-muted);text-align:center}
 .chip.on{background:rgba(11,111,184,.12);color:var(--vp-accent);border-color:rgba(11,111,184,.45)}
 .chip.round{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:0 11px}
+.link{all:unset;cursor:pointer}.link:focus-visible{outline:2px solid var(--vp-accent);border-radius:4px}
 .swatch{width:12px;height:12px;border-radius:50%;display:inline-block;flex-shrink:0;border:1px solid var(--vp-line)}
 .scenes{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .stepper{margin-top:10px}.stepper.dim{opacity:.45}
