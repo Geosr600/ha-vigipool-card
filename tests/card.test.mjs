@@ -420,3 +420,80 @@ test("version is the same in the source and package.json", () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.match(SRC, new RegExp(`const VERSION = "${pkg.version.replace(/\./g, "\\.")}";`));
 });
+
+const CODES = ["Blanc chaud", "Blanc froid", "Bleu", "Lagon", "Cyan", "Violet", "Magenta", "Rose", "Rouge", "Orange", "Vert", "Favori",
+  "Séquence Dégradé", "Séquence Arc-en-ciel", "Séquence Parade", "Séquence Techno", "Séquence Horizon", "Séquence Aléatoire", "Séquence Magique"];
+const MODES = ["OFF", "ON", "PROG", "AUTO"];
+
+function addModule(hass, devId, model, devName, items) {
+  hass.devices[devId] = { model, name: devName };
+  for (const [eid, key, state] of items) {
+    hass.entities[eid] = { entity_id: eid, device_id: devId, platform: "vigipool_local", translation_key: key };
+    hass.states[eid] = state;
+  }
+}
+const S = (state, attributes = {}) => ({ state: String(state), attributes });
+
+test("0.6.0: Tild VP colours, level, speed and auxiliary", () => {
+  const w = setup();
+  const hass = makeHass();
+  for (const k of ["light.piscine", "number.light_timer"]) delete hass.states[k];
+  addModule(hass, "t1", "Tild VP", "Tild VP", [
+    ["switch.tild_filtration", "filtration", S("on", { friendly_name: "Tild VP Filtration" })],
+    ["light.tild", "light", S("on", { supported_color_modes: ["onoff"], friendly_name: "Tild VP Éclairage" })],
+    ["select.tild_code", "light_code", S("Séquence Arc-en-ciel", { options: CODES })],
+    ["select.tild_level", "light_bright", S("75 %", { options: ["25 %", "50 %", "75 %", "100 %"] })],
+    ["select.tild_speed", "light_speed", S("Normale", { options: ["Lente", "Normale", "Rapide"] })],
+    ["switch.tild_aux", "auxiliary", S("off", { friendly_name: "Tild VP Auxiliaire (Traitement)" })],
+    ["sensor.tild_aux_state", "aux_state", S("Asservi à la filtration")],
+  ]);
+  const card = mount(w, { title: "Piscine" }, hass);
+  const text = card.shadowRoot.textContent.replace(/\s+/g, " ");
+  for (const s of ["Allumé · Arc-en-ciel · 75 %", "Auxiliaires", "Auxiliaire (Traitement)", "Asservi à la filtration", "Intensité", "Vitesse", "Magique"]) {
+    assert.ok(text.includes(s), `missing: ${s}`);
+  }
+  assert.ok(!text.includes("Tild VP Auxiliaire"));
+  const q = (sel) => card.shadowRoot.querySelector(sel);
+  assert.equal(q('[data-select="select.tild_code"][aria-pressed="true"]').dataset.option, "Séquence Arc-en-ciel");
+  q('[data-select="select.tild_code"][data-option="Lagon"]').click();
+  q('[data-select="select.tild_level"][data-option="100 %"]').click();
+  q('[data-select="select.tild_speed"][data-option="Rapide"]').click();
+  q('[data-toggle="switch.tild_aux"]').click();
+  assert.deepEqual(hass.calls, [
+    ["select", "select_option", { entity_id: "select.tild_code", option: "Lagon" }],
+    ["select", "select_option", { entity_id: "select.tild_level", option: "100 %" }],
+    ["select", "select_option", { entity_id: "select.tild_speed", option: "Rapide" }],
+    ["homeassistant", "turn_on", { entity_id: "switch.tild_aux" }],
+  ]);
+});
+
+test("0.6.0: Antea M light by mode, real filtration state, auxiliaries", () => {
+  const w = setup();
+  const hass = makeHass();
+  for (const k of ["light.piscine", "number.light_timer"]) delete hass.states[k];
+  addModule(hass, "m1", "Antea M", "Antea M", [
+    ["select.am_filt_mode", "filt_mode", S("PROG", { options: MODES })],
+    ["binary_sensor.am_filt", "filt_state", S("off")],
+    ["select.am_light_mode", "light_mode", S("ON", { options: MODES })],
+    ["binary_sensor.am_light", "light_state", S("on")],
+    ["select.am_code", "light_code", S("Bleu", { options: CODES })],
+    ["select.am_aux1", "aux1_mode", S("AUTO", { options: MODES, friendly_name: "Antea M Mode auxiliaire 1 (Traitement)" })],
+    ["binary_sensor.am_aux1", "aux1_state", S("on")],
+    ["select.am_aux2", "aux2_mode", S("OFF", { options: MODES, friendly_name: "Antea M Mode auxiliaire 2" })],
+    ["binary_sensor.am_aux2", "aux2_state", S("off")],
+  ]);
+  const card = mount(w, { title: "Piscine" }, hass);
+  const text = card.shadowRoot.textContent.replace(/\s+/g, " ");
+  for (const s of ["filtration arrêtée", "Filtration arrêtée · PROG", "Allumé · Bleu · mode ON",
+    "Auxiliaire 1 (Traitement)", "En marche", "Auxiliaire 2", "Arrêté"]) {
+    assert.ok(text.includes(s), `missing: ${s}`);
+  }
+  const q = (sel) => card.shadowRoot.querySelector(sel);
+  assert.equal(q('[data-toggle="select.am_light_mode"]'), null);
+  q('[data-select="select.am_light_mode"][data-option="OFF"]').click();
+  q('[data-select="select.am_aux1"][data-option="ON"]').click();
+  assert.deepEqual(hass.calls, [
+    ["select", "select_option", { entity_id: "select.am_light_mode", option: "OFF" }],
+    ["select", "select_option", { entity_id: "select.am_aux1", option: "ON" }],
+  ]);
+});
