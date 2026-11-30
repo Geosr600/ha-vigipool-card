@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+Pour Vigipool Local 0.6.0.
+- Éclairage Tild VP et Antea M : pastilles des couleurs et des séquences, intensité (4 niveaux) et, pendant une séquence, sa vitesse.
+- Antea M : l'éclairage apparaît (modes OFF / ON / PROG / AUTO et état réel), la filtration affiche son état réel au lieu de toujours « en marche ».
+- Nouvelle section **Auxiliaires** (Tild VP, Antea M) : nom avec le type configuré (« Auxiliaire 1 (Traitement) »), état, marche/arrêt ou modes. Masquable avec `show_auxiliaries: false`.
+- Wi-Fi de l'Antea M en pied de carte.
+
 ## 0.5.0
 - Sans débit, les mesures sont grisées et marquées « Dernière mesure » : elles ne déclenchent plus d'alerte, et l'en-tête indique « Pas de débit ».
 - Température de l'eau : jauge en thermomètre, du bleu (froid) au rouge (chaud), sans zone verte / orange / rouge. Une seule alerte, « Eau sous 15 °C » (seuil réglable, `temp_alert`), même sans débit, mais jamais pendant l'hivernage : l'en-tête affiche alors « Hivernage ».
