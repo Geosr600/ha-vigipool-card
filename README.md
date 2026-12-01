@@ -70,6 +70,8 @@ temp_alert: 15      # alerte « eau froide » sous ce seuil (sauf en hivernage)
 
 Les entités des mesures (`ph`, `ph_setpoint`, `orp`, `orp_setpoint`, `temperature`) peuvent aussi être imposées, par exemple pour une sonde d'une autre marque. `show_electrolyser`, `show_dosing`, `show_auxiliaries`, `show_footer` : `false` pour masquer une partie.
 
+Les jauges du haut s'affichent automatiquement selon les sondes présentes (sans sonde redox, pas de jauge redox). `gauge_ph`, `gauge_orp`, `gauge_temperature` : `show` pour forcer l'affichage, `hide` pour masquer, `auto` (par défaut) pour la détection automatique.
+
 ## Développement
 
 Aucune dépendance ni étape de compilation : `src/vigipool-card.js` est la carte. `npm test` lance les tests (jsdom), `npm run build` copie la carte dans `dist/`.

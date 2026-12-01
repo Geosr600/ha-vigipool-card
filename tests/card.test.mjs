@@ -497,3 +497,32 @@ test("0.6.0: Antea M light by mode, real filtration state, auxiliaries", () => {
     ["select", "select_option", { entity_id: "select.am_aux1", option: "ON" }],
   ]);
 });
+
+test("gauges: automatic by sensor, forced on or off from the options", () => {
+  const w = setup();
+  const labels = (card) => [...card.shadowRoot.querySelectorAll(".tile-label")].map((e) => e.textContent);
+  const cols = (card) => card.shadowRoot.querySelector(".gauges").style.gridTemplateColumns;
+
+  // No redox probe: no redox gauge, the two others share the width
+  const hass = makeHass();
+  delete hass.entities["sensor.orp"];
+  delete hass.states["sensor.orp"];
+  const card = mount(w, CONFIG, hass);
+  assert.deepEqual(labels(card), ["pH", "Eau"]);
+  assert.match(cols(card), /repeat\(2/);
+
+  // Forced on without a sensor: an empty gauge that says so
+  const forced = mount(w, { ...CONFIG, gauge_orp: "show" }, hass);
+  assert.deepEqual(labels(forced), ["pH", "Redox", "Eau"]);
+  const tile = forced.shadowRoot.querySelectorAll(".tile")[1];
+  assert.match(tile.textContent, /—/);
+  assert.match(tile.querySelector(".tile-hint").textContent, /Aucune sonde/);
+
+  // Hidden even though the sensor exists; "auto" behaves like no option
+  const hidden = mount(w, { ...CONFIG, gauge_ph: "hide", gauge_temperature: "auto" }, makeHass());
+  assert.deepEqual(labels(hidden), ["Redox", "Eau"]);
+
+  // Every gauge hidden: no empty row
+  const none = mount(w, { ...CONFIG, gauge_ph: "hide", gauge_orp: "hide", gauge_temperature: "hide" }, makeHass());
+  assert.equal(none.shadowRoot.querySelector(".gauges"), null);
+});

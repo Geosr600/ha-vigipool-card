@@ -8,7 +8,7 @@
  * heat pump, light) are picked in the editor.
  */
 
-const VERSION = "0.6.0";
+const VERSION = "0.7.0";
 const DOMAIN = "vigipool_local";
 
 /* ------------------------------------------------------------------ */
@@ -203,6 +203,12 @@ class VigipoolCard extends HTMLElement {
         {
           type: "expandable", name: "", title: "Affichage", icon: "mdi:eye",
           schema: [
+            { type: "grid", name: "", schema: ["ph", "orp", "temperature"].map((r) => ({
+              name: `gauge_${r}`,
+              selector: { select: { mode: "dropdown", options: [
+                { value: "auto", label: "Automatique" }, { value: "show", label: "Toujours" }, { value: "hide", label: "Jamais" },
+              ] } },
+            })) },
             { name: "show_electrolyser", selector: { boolean: {} } },
             { name: "show_dosing", selector: { boolean: {} } },
             { name: "show_footer", selector: { boolean: {} } },
@@ -400,6 +406,7 @@ class VigipoolCard extends HTMLElement {
     const val = this._num(eid);
     const stale = val !== null && v.noFlow && !this._config[role];
     if (stale) hint = "Dernière mesure";
+    if (!eid) hint = "Aucune sonde"; // gauge forced on without a sensor
     const min = Math.min(lo - 2 * margin, floor), max = hi + 2 * margin;
     const pct = (x) => Math.max(0, Math.min(100, ((x - min) / (max - min)) * 100));
     const a = pct(lo - margin), b = pct(lo), c = pct(hi), d = pct(hi + margin);
@@ -421,22 +428,31 @@ class VigipoolCard extends HTMLElement {
       </button>` };
   }
 
+  // Each gauge is shown automatically when its sensor exists (no redox probe,
+  // no redox gauge). gauge_<role>: "show" forces it, "hide" removes it.
+  _showGauge(role, eid) {
+    const mode = this._config[`gauge_${role}`];
+    if (mode === "hide") return false;
+    if (mode === "show") return true;
+    return !!eid;
+  }
+
   _html(v) {
     if (!v.anyModule && !v.ph && !v.orp && !v.temp) {
       return `<div class="empty">${icon("pool", 28)}<div>Aucun module <b>Vigipool Local</b> trouvé.<br>Installez l'intégration ou choisissez les entités dans les options de la carte.</div></div>`;
     }
     const gauges = [];
-    if (v.ph) {
+    if (this._showGauge("ph", v.ph)) {
       const sp = this._num(v.phSet);
       gauges.push(this._gauge("ph", v, "pH", v.ph, "", 2, this._cfg("ph_min", 7.0), this._cfg("ph_max", 7.4), this._cfg("ph_margin", 0.2),
         sp !== null ? `Consigne ${this._fmt(sp, 2)}` : "&nbsp;"));
     }
-    if (v.orp) {
+    if (this._showGauge("orp", v.orp)) {
       const sp = this._num(v.orpSet);
       gauges.push(this._gauge("orp", v, "Redox", v.orp, "mV", 0, this._cfg("orp_min", 650), this._cfg("orp_max", 750), this._cfg("orp_margin", 50),
         sp !== null ? `Cible ${this._fmt(sp, 0)} mV` : "&nbsp;"));
     }
-    if (v.temp) {
+    if (this._showGauge("temperature", v.temp)) {
       const cond = this._num(v.cond);
       gauges.push(this._gauge("temperature", v, "Eau", v.temp, "°C", 1, this._cfg("temp_min", 24), this._cfg("temp_max", 30), this._cfg("temp_margin", 3),
         cond !== null ? `Conductivité ${this._fmt(cond, 1)}` : "&nbsp;", this._cfg("temp_alert", 15) - 5));
@@ -901,6 +917,7 @@ const LABELS = {
   temp_min: "Eau min", temp_max: "Eau max", temp_margin: "Marge",
   temp_alert: "Alerte eau froide sous",
   ph: "pH", ph_setpoint: "Consigne pH", orp: "Redox", orp_setpoint: "Consigne redox", temperature: "Température de l'eau",
+  gauge_ph: "Jauge pH", gauge_orp: "Jauge redox", gauge_temperature: "Jauge température",
   show_electrolyser: "Afficher l'électrolyseur", show_dosing: "Afficher le dosage", show_footer: "Afficher le pied de carte", show_auxiliaries: "Afficher les auxiliaires",
 };
 const HELPERS = {
@@ -908,6 +925,7 @@ const HELPERS = {
   heat_pump: "Un thermostat (climate) ou un simple interrupteur.",
   light_timer: "Facultatif : nombre de minutes avant extinction (VigiBrio : détecté automatiquement).",
   ph: "Laisser vide pour la détection automatique (Vigipool Local).",
+  gauge_orp: "Automatique : la jauge n'apparaît que si la sonde existe (pas de sonde redox, pas de jauge redox).",
   temp_alert: "Pas d'alerte de température quand l'hivernage est actif.",
   temp_min: "Eau min, max et marge règlent l'étendue du thermomètre (du bleu au rouge), qui descend toujours 5 °C sous le seuil d'alerte.",
 };
