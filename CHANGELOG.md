@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.7.1
+- La pastille « Couverture ouverte / fermée » s'affiche aussi avec un Tild VP relié au contact du volet (Vigipool Local 0.6.1).
+
 ## 0.7.0
 - Jauges du haut adaptées à chaque installation : une jauge n'apparaît que si la sonde existe (pas de sonde redox, pas de jauge redox), et les autres se partagent la largeur.
 - Nouvelles options **Jauge pH**, **Jauge redox**, **Jauge température** (section Affichage) : Automatique, Toujours ou Jamais (`gauge_ph`, `gauge_orp`, `gauge_temperature` : `auto`, `show`, `hide`). Une jauge forcée sans sonde affiche « Aucune sonde ».
