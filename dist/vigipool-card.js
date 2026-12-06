@@ -8,7 +8,7 @@
  * heat pump, light) are picked in the editor.
  */
 
-const VERSION = "0.7.1";
+const VERSION = "0.7.2";
 const DOMAIN = "vigipool_local";
 
 /* ------------------------------------------------------------------ */
@@ -25,7 +25,7 @@ const ROLES = {
   conductivity: [["Zelia VP", "conductivity"]],
   flow: [["Antea OX", "flow_on"], ["Phileo VP", "flow_on"], ["Zelia VP", "flow_on"], ["Ofix VP", "flow_on"]],
   cover: [["Zelia VP", "cover"], ["Tild VP", "cover"]],
-  winter: [["Zelia VP", "winter_mode"], ["Phileo VP", "winter_mode"], ["Antea OX", "winter_mode"]],
+  winter: [["Zelia VP", "winter_mode"], ["Phileo VP", "winter_mode"], ["Antea OX", "winter_mode"], ["Tild VP", "winter_mode"]],
   rssi: [["Phileo VP", "rssi"], ["Tild VP", "rssi"], ["Ofix VP", "rssi"], ["Zelia VP", "rssi"], ["Antea OX", "rssi"], ["Antea M", "rssi"]],
   pump: [["Tild VP", "filtration"]],
   pump_mode: [["Antea VS", "filt_mode"], ["Antea M", "filt_mode"]],
@@ -56,7 +56,8 @@ const DOSING_MODELS = {
 };
 const MODULE_ORDER = ["Phileo VP", "Daisy pH", "Oxeo VP", "Daisy OX", "Lynx VP"];
 
-function discover(hass) {
+// `hub`: config entry id of one centrale (bridge). Empty = every centrale.
+function discover(hass, hub) {
   const models = {}; // model -> { key: entity_id }
   if (!hass || !hass.entities) return models;
   for (const [eid, ent] of Object.entries(hass.entities)) {
@@ -64,6 +65,7 @@ function discover(hass) {
     const dev = hass.devices && hass.devices[ent.device_id];
     const model = dev && dev.model;
     if (!model) continue;
+    if (hub && !(dev.config_entries || []).includes(hub)) continue;
     (models[model] = models[model] || {})[ent.translation_key] = eid;
   }
   return models;
@@ -157,6 +159,7 @@ class VigipoolCard extends HTMLElement {
     return {
       schema: [
         { name: "title", selector: { text: {} } },
+        { name: "hub", selector: { config_entry: { integration: DOMAIN } } },
         {
           type: "expandable", name: "", title: "Filtration, chauffage et éclairage", icon: "mdi:pool",
           schema: [
@@ -318,10 +321,13 @@ class VigipoolCard extends HTMLElement {
   // removed: rescan them then, not on every state update.
   _models() {
     const { entities, devices } = this._hass;
-    if (this._scan === undefined || this._scanEntities !== entities || this._scanDevices !== devices) {
+    const hub = this._config.hub || "";
+    if (this._scan === undefined || this._scanEntities !== entities || this._scanDevices !== devices
+        || this._scanHub !== hub) {
       this._scanEntities = entities;
       this._scanDevices = devices;
-      this._scan = discover(this._hass);
+      this._scanHub = hub;
+      this._scan = discover(this._hass, hub);
     }
     return this._scan;
   }
@@ -905,6 +911,7 @@ class VigipoolCard extends HTMLElement {
 
 const LABELS = {
   title: "Titre",
+  hub: "Centrale (pont) Vigipool",
   pump: "Pompe de filtration (marche/arrêt)",
   pump_mode: "Vitesse / mode de la pompe",
   heat_pump: "Pompe à chaleur",
@@ -921,6 +928,7 @@ const LABELS = {
   show_electrolyser: "Afficher l'électrolyseur", show_dosing: "Afficher le dosage", show_footer: "Afficher le pied de carte", show_auxiliaries: "Afficher les auxiliaires",
 };
 const HELPERS = {
+  hub: "Avec plusieurs centrales : celle dont la carte affiche les modules. Vide = toutes.",
   pump_mode: "Un select, un input_select ou un ventilateur avec préréglages. Ex. : Éco / Normal / Boost.",
   heat_pump: "Un thermostat (climate) ou un simple interrupteur.",
   light_timer: "Facultatif : nombre de minutes avant extinction (VigiBrio : détecté automatiquement).",

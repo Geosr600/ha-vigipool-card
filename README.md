@@ -50,6 +50,7 @@ Tout se règle dans l'éditeur visuel. En YAML :
 ```yaml
 type: custom:vigipool-card
 title: Piscine
+hub: 0123456789abcdef0123456789abcdef  # centrale à afficher (facultatif)
 pump: switch.pompe_filtration          # switch / fan / input_boolean
 pump_mode: select.pompe_vitesse        # select / input_select / fan (préréglages)
 heat_pump: climate.pac                 # climate, ou un interrupteur…
@@ -67,6 +68,8 @@ temp_max: 30
 temp_margin: 3
 temp_alert: 15      # alerte « eau froide » sous ce seuil (sauf en hivernage)
 ```
+
+Avec **plusieurs centrales** Vigipool (plusieurs ponts dans l'intégration), choisissez dans l'éditeur la centrale dont la carte affiche les modules (`hub` : identifiant de l'entrée de configuration). Sans choix, la carte reprend les modules de toutes les centrales ; mettez une carte par centrale pour les séparer.
 
 Les entités des mesures (`ph`, `ph_setpoint`, `orp`, `orp_setpoint`, `temperature`) peuvent aussi être imposées, par exemple pour une sonde d'une autre marque. `show_electrolyser`, `show_dosing`, `show_auxiliaries`, `show_footer` : `false` pour masquer une partie.
 
