@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.2
+- Plusieurs centrales Vigipool : nouvelle option « Centrale (pont) Vigipool » pour choisir celle dont la carte affiche les modules. Sans choix, la carte reprend toutes les centrales comme avant.
+- Tild VP : le mode hivernage est reconnu (Vigipool Local 0.7.2).
+
 ## 0.7.1
 - La pastille « Couverture ouverte / fermée » s'affiche aussi avec un Tild VP relié au contact du volet (Vigipool Local 0.6.1).
 

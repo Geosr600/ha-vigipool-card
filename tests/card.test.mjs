@@ -526,3 +526,33 @@ test("gauges: automatic by sensor, forced on or off from the options", () => {
   const none = mount(w, { ...CONFIG, gauge_ph: "hide", gauge_orp: "hide", gauge_temperature: "hide" }, makeHass());
   assert.equal(none.shadowRoot.querySelector(".gauges"), null);
 });
+
+test("several centrales: the card shows the chosen one, all by default", () => {
+  const w = setup();
+  const hass = makeHass({ "sensor.ph_b": { state: "6.9", attributes: {} } });
+  // Modules of the base install belong to centrale "A"; a second centrale "B"
+  // also has a Phileo VP.
+  for (const d of Object.values(hass.devices)) d.config_entries = ["A"];
+  hass.devices.d9 = { model: "Phileo VP", config_entries: ["B"] };
+  hass.entities = { ...hass.entities, "sensor.ph_b": { entity_id: "sensor.ph_b", device_id: "d9", platform: "vigipool_local", translation_key: "ph" } };
+
+  const card = mount(w, { ...CONFIG, hub: "A" }, hass);
+  const root = card.shadowRoot;
+  assert.match(root.textContent, /7,28/);
+  assert.doesNotMatch(root.textContent, /6,90/);
+  assert.match(root.textContent, /Électrolyseur|Production/);
+
+  card.setConfig({ ...CONFIG, hub: "B" });
+  assert.match(root.textContent, /6,90/);
+  assert.doesNotMatch(root.textContent, /7,28/);
+  assert.doesNotMatch(root.textContent, /Conductivité/, "Zelia of centrale A is hidden");
+
+  // No choice: every centrale, as before.
+  card.setConfig(CONFIG);
+  assert.match(root.textContent, /Conductivité/);
+
+  const form = w.customElements.get("vigipool-card").getConfigForm();
+  const hub = form.schema.find((s) => s.name === "hub");
+  assert.deepEqual(JSON.parse(JSON.stringify(hub.selector)), { config_entry: { integration: "vigipool_local" } });
+  assert.match(form.computeLabel(hub), /Centrale/);
+});
