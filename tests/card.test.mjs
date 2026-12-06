@@ -556,3 +556,96 @@ test("several centrales: the card shows the chosen one, all by default", () => {
   assert.deepEqual(JSON.parse(JSON.stringify(hub.selector)), { config_entry: { integration: "vigipool_local" } });
   assert.match(form.computeLabel(hub), /Centrale/);
 });
+
+test("0.8.0: Tild VP weekly programmes are edited from a ⚙ panel", () => {
+  const w = setup();
+  const hass = makeHass();
+  hass.services = { vigipool_local: { set_schedule: {} } };
+  const week = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
+  const filt = [
+    { actif: false, jours: week, thermoregule: true, vitesse: "Auto", creneaux: [{ debut: "07:00", fin: "15:00" }, { debut: "15:00", fin: "22:00" }] },
+    { actif: true, jours: week, thermoregule: true, vitesse: "Éco", creneaux: [{ debut: "04:00", fin: "06:00" }, { debut: "12:00", fin: "14:00" }, { debut: "20:00", fin: "22:00" }] },
+  ];
+  const aux = [{ actif: false, jours: ["samedi", "dimanche"], thermoregule: false, vitesse: "Auto", creneaux: [] }];
+  addModule(hass, "t1", "Tild VP", "Tild VP", [
+    ["switch.tild_filtration", "filtration", S("on", { friendly_name: "Tild VP Filtration" })],
+    ["switch.tild_aux", "auxiliary", S("off", { friendly_name: "Tild VP Auxiliaire (Chauffage)" })],
+    ["sensor.tild_filt_sched", "filt_sched", S("P1 inactif", { programmes: filt })],
+    ["sensor.tild_aux_sched", "aux_sched", S("P1 inactif", { programmes: aux })],
+    ["sensor.tild_light_sched", "light_sched", S("Format inconnu", { trame: "023E" })],
+  ]);
+  const card = mount(w, { title: "Piscine" }, hass);
+  const root = card.shadowRoot;
+  const q = (sel) => root.querySelector(sel);
+  const F = '[data-sched="sensor.tild_filt_sched"]', A = '[data-sched="sensor.tild_aux_sched"]';
+
+  assert.equal(q(F), null, "panel closed by default");
+  q('[data-config="sched_filt"]').click();
+  assert.match(root.textContent, /Programmes de filtration/);
+  assert.match(root.textContent, /Programme 1 · inactif/);
+  // Current values are shown
+  assert.equal(q(`${F}[data-prog="2"][data-field="speed"][aria-pressed="true"]`).dataset.value, "eco");
+  assert.equal(q(`select${F}[data-prog="2"][data-slot="1"][data-field="start"]`).value, "12:00");
+  assert.equal(root.querySelectorAll(`select${F}[data-prog="1"]`).length, 4);
+  assert.equal(q(`${F}[data-prog="2"][data-field="add"]`), null, "3 slots: no more");
+
+  const call = (data) => ["vigipool_local", "set_schedule", { entity_id: "sensor.tild_filt_sched", ...data }];
+  q(`${F}[data-prog="1"][data-field="enabled"]`).click();
+  q(`${F}[data-prog="1"][data-field="day"][data-value="sun"]`).click();
+  q(`${F}[data-prog="2"][data-field="speed"][data-value="boost"]`).click();
+  q(`${F}[data-prog="2"][data-field="thermo"]`).click();
+  q(`${F}[data-prog="2"][data-slot="0"][data-field="remove"]`).click();
+  q(`${F}[data-prog="1"][data-field="add"]`).click();
+  const end = q(`select${F}[data-prog="1"][data-slot="0"][data-field="end"]`);
+  // An end before the start cannot be picked
+  assert.ok(![...end.options].some((o) => o.value <= "07:00"));
+  assert.equal(end.options[end.options.length - 1].value, "24:00");
+  end.value = "12:30";
+  end.dispatchEvent(new w.Event("change", { bubbles: true }));
+  assert.deepEqual(hass.calls, [
+    call({ program: 1, enabled: true }),
+    call({ program: 1, days: ["mon", "tue", "wed", "thu", "fri", "sat"] }),
+    call({ program: 2, speed: "boost" }),
+    call({ program: 2, thermoregulated: false }),
+    call({ program: 2, slots: [{ start: "12:00", end: "14:00" }, { start: "20:00", end: "22:00" }] }),
+    call({ program: 1, slots: [{ start: "07:00", end: "15:00" }, { start: "15:00", end: "22:00" }, { start: "22:00", end: "23:00" }] }),
+    call({ program: 1, slots: [{ start: "07:00", end: "12:30" }, { start: "15:00", end: "22:00" }] }),
+  ]);
+
+  // Auxiliary: own ⚙, no speed nor thermoregulation; first slot defaults to 08:00
+  hass.calls.length = 0;
+  q('[data-config="sched_aux"]').click();
+  assert.equal(q(`${A}[data-field="speed"]`), null);
+  assert.equal(q(`${A}[data-field="thermo"]`), null);
+  q(`${A}[data-field="day"][data-value="mon"]`).click();
+  q(`${A}[data-field="add"]`).click();
+  assert.deepEqual(hass.calls.map((c) => c[2]), [
+    { entity_id: "sensor.tild_aux_sched", program: 1, days: ["sat", "sun", "mon"] },
+    { entity_id: "sensor.tild_aux_sched", program: 1, slots: [{ start: "08:00", end: "09:00" }] },
+  ]);
+
+  // The panel follows the sensor once the box answers
+  const next = filt.map((p) => ({ ...p }));
+  next[0] = { ...next[0], actif: true, creneaux: [{ debut: "07:00", fin: "12:30" }] };
+  card.hass = { ...hass, states: { ...hass.states, "sensor.tild_filt_sched": S("P1 07:00-12:30", { programmes: next }) } };
+  assert.equal(q(`select${F}[data-prog="1"][data-slot="0"][data-field="end"]`).value, "12:30");
+  assert.equal(q(`${F}[data-prog="1"][data-field="enabled"]`).getAttribute("aria-checked"), "true");
+  assert.equal(root.querySelectorAll(`select${F}[data-prog="1"]`).length, 2);
+});
+
+test("no programme ⚙ without the action or with an unknown layout", () => {
+  const w = setup();
+  const progs = [{ actif: true, jours: [], thermoregule: false, vitesse: "Auto", creneaux: [] }];
+  for (const [services, attributes] of [[undefined, { programmes: progs }], [{ vigipool_local: { set_schedule: {} } }, { trame: "023E" }]]) {
+    const hass = makeHass();
+    hass.services = services;
+    addModule(hass, "t1", "Tild VP", "Tild VP", [
+      ["switch.tild_filtration", "filtration", S("on")],
+      ["sensor.tild_filt_sched", "filt_sched", S("x", attributes)],
+    ]);
+    const card = mount(w, { title: "Piscine" }, hass);
+    assert.match(card.shadowRoot.textContent, /Filtration/);
+    assert.equal(card.shadowRoot.querySelector('[data-config="sched_filt"]'), null);
+    card.remove();
+  }
+});

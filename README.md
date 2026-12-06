@@ -19,13 +19,14 @@ Carte Home Assistant pour piloter sa piscine **Vigipool** : pH, redox, électrol
 - **Filtration & chauffage** : pompe (marche/arrêt + vitesses) et **pompe à chaleur** (marche/arrêt + consigne), quelle que soit leur marque.
 - **Éclairage** : marche/arrêt (ou modes), luminosité ou intensité, couleurs et séquences (Tild VP, Antea M), vitesse des séquences, minuterie.
 - **Auxiliaires** (Tild VP, Antea M) : type configuré, état, marche/arrêt ou modes.
+- **Programmes hebdomadaires** (Tild VP, dans ⚙) : filtration et auxiliaire — jours, créneaux, vitesse, thermorégulation.
 - Débit, hivernage, signal Wi-Fi, couverture, liaison au cloud Vigipool, âge des sondes (dans ⚙).
 
 Chaque section n'apparaît que si l'équipement existe. Clic sur une valeur = fiche détaillée de l'entité. Thème clair/sombre automatique.
 
 ## Compatibilité
 
-Les modules de **Vigipool Local** (v0.4.0 ou plus ; v0.6.0 pour les couleurs et les auxiliaires) sont **détectés automatiquement** : Phileo VP, Zelia VP, Antea OX, Oxeo VP, Ofix VP, Daisy pH/OX, Antea M/VS, Tild VP, Lynx VP, VigiBrio. La pompe, la PAC et l'éclairage peuvent être n'importe quelle entité Home Assistant.
+Les modules de **Vigipool Local** (v0.4.0 ou plus ; v0.6.0 pour les couleurs et les auxiliaires, v0.8.0 pour les programmes) sont **détectés automatiquement** : Phileo VP, Zelia VP, Antea OX, Oxeo VP, Ofix VP, Daisy pH/OX, Antea M/VS, Tild VP, Lynx VP, VigiBrio. La pompe, la PAC et l'éclairage peuvent être n'importe quelle entité Home Assistant.
 
 ## Installation (HACS)
 

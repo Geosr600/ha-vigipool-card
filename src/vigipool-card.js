@@ -8,7 +8,7 @@
  * heat pump, light) are picked in the editor.
  */
 
-const VERSION = "0.7.2";
+const VERSION = "0.8.0";
 const DOMAIN = "vigipool_local";
 
 /* ------------------------------------------------------------------ */
@@ -37,7 +37,17 @@ const ROLES = {
   light_level: [["Tild VP", "light_bright"], ["Antea M", "light_bright"]],
   light_speed: [["Tild VP", "light_speed"], ["Antea M", "light_speed"]],
   light_timer: [["VigiBrio", "light_timer"]],
+  filt_sched: [["Tild VP", "filt_sched"]],
+  aux_sched: [["Tild VP", "aux_sched"]],
 };
+// Weekly programmes (Vigipool Local 0.8.0, action vigipool_local.set_schedule)
+const SCHED_DAYS = [["mon", "L", "lundi"], ["tue", "M", "mardi"], ["wed", "M", "mercredi"], ["thu", "J", "jeudi"],
+  ["fri", "V", "vendredi"], ["sat", "S", "samedi"], ["sun", "D", "dimanche"]];
+// key, label, labels used by the integration in the "vitesse" attribute
+const SCHED_SPEEDS = [["auto", "Auto", /^auto/i], ["eco", "Éco", /^[ée]co/i], ["normal", "Normal", /^normal/i], ["boost", "Boost", /^(turbo|boost)/i]];
+const SCHED_MAX_SLOTS = 3;
+const toQuarter = (hhmm) => { const [h, m] = String(hhmm).split(":").map(Number); return h * 4 + Math.round((m || 0) / 15); };
+const fromQuarter = (q) => `${String(Math.floor(q / 4)).padStart(2, "0")}:${String((q % 4) * 15).padStart(2, "0")}`;
 // Auxiliary outputs: [model, control key (switch or mode select), state key]
 const AUXILIARIES = [
   ["Tild VP", "auxiliary", "aux_state"],
@@ -130,6 +140,8 @@ function morph(from, to, active) {
         for (const { name, value } of [...b.attributes]) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
         if (a.nodeName === "INPUT" && a !== active) a.value = b.getAttribute("value") ?? "";
         morph(a, b, active);
+        // A <select> the user touched ignores "selected" attributes: set it.
+        if (a.nodeName === "SELECT" && a !== active) a.value = b.getAttribute("data-value") ?? "";
       } else if (a.nodeValue !== b.nodeValue) {
         a.nodeValue = b.nodeValue;
       }
@@ -359,6 +371,8 @@ class VigipoolCard extends HTMLElement {
     v.lightCode = use(this._role("light_code", m));
     v.lightLevel = use(this._role("light_level", m));
     v.lightSpeed = use(this._role("light_speed", m));
+    v.filtSched = use(this._role("filt_sched", m));
+    v.auxSched = use(this._role("aux_sched", m));
     v.aux = [];
     if (this._config.show_auxiliaries !== false) {
       for (const [model, ctrl, state] of AUXILIARIES) {
@@ -558,6 +572,88 @@ class VigipoolCard extends HTMLElement {
     return `<div class="config"><div class="config-title">${esc(title)}</div><div class="config-grid">${shown.join("")}</div></div>`;
   }
 
+  /* ------------------------ weekly programmes ------------------------ */
+
+  // Decoded programmes of a schedule sensor, or null when they cannot be
+  // edited (unknown layout, or an integration without the action).
+  _schedule(eid) {
+    const st = this._st(eid);
+    const progs = st && st.attributes.programmes;
+    const services = this._hass.services && this._hass.services[DOMAIN];
+    return Array.isArray(progs) && progs.length && services && services.set_schedule ? progs : null;
+  }
+
+  _schedGear(eid, id, label) {
+    return this._schedule(eid) ? this._gear(id, label) : "";
+  }
+
+  _schedPanel(eid, title, filtration) {
+    const progs = this._schedule(eid);
+    if (!progs) return "";
+    const e = esc(eid);
+    const select = (i, j, field, value, from, to) => `<select class="time" aria-label="${field === "start" ? "Début" : "Fin"} du créneau ${j + 1}" data-sched="${e}" data-prog="${i}" data-slot="${j}" data-field="${field}" data-value="${value}">${
+      Array.from({ length: to - from + 1 }, (_, k) => fromQuarter(from + k)).map((t) => `<option value="${t}"${t === value ? " selected" : ""}>${t}</option>`).join("")}</select>`;
+    const blocks = progs.map((p, idx) => {
+      const i = idx + 1;
+      const attrs = `data-sched="${e}" data-prog="${i}"`;
+      const slots = p.creneaux || [];
+      const last = slots.length ? toQuarter(slots[slots.length - 1].fin) : 0;
+      const canAdd = slots.length < SCHED_MAX_SLOTS && last < 96;
+      return `
+        <div class="setting wide sched">
+          <div class="row"><span class="small sched-name">Programme ${i}${p.actif ? "" : " · inactif"}</span>
+            <button class="switch ${p.actif ? "on" : ""}" role="switch" aria-checked="${!!p.actif}" aria-label="Programme ${i} actif" ${attrs} data-field="enabled"><span></span></button></div>
+          <div class="chips days">${SCHED_DAYS.map(([key, letter, name]) => {
+            const on = (p.jours || []).includes(name);
+            return `<button class="chip ${on ? "on" : ""}" aria-pressed="${on}" aria-label="${name}" title="${name}" ${attrs} data-field="day" data-value="${key}">${letter}</button>`;
+          }).join("")}</div>
+          ${slots.map((c, j) => `<div class="slot">
+            ${select(i, j, "start", c.debut, 0, toQuarter(c.fin) - 1)}<span class="small">à</span>${select(i, j, "end", c.fin, toQuarter(c.debut) + 1, 96)}
+            <button class="step del" aria-label="Supprimer le créneau ${j + 1}" title="Supprimer" ${attrs} data-slot="${j}" data-field="remove">×</button>
+          </div>`).join("")}
+          ${canAdd ? `<button class="btn sm add" ${attrs} data-field="add">+ Créneau</button>` : ""}
+          ${filtration ? `<div class="chips" style="grid-template-columns:repeat(4,minmax(0,1fr))">${SCHED_SPEEDS.map(([key, label, re]) => {
+            const on = re.test(p.vitesse || "");
+            return `<button class="chip ${on ? "on" : ""}" aria-pressed="${on}" ${attrs} data-field="speed" data-value="${key}">${label}</button>`;
+          }).join("")}</div>
+          <div class="row top"><span class="small">Thermorégulé</span>
+            <button class="switch ${p.thermoregule ? "on" : ""}" role="switch" aria-checked="${!!p.thermoregule}" aria-label="Programme ${i} thermorégulé" ${attrs} data-field="thermo"><span></span></button></div>` : ""}
+        </div>`;
+    });
+    return `<div class="config"><div class="config-title">${esc(title)}</div><div class="config-grid">${blocks.join("")}</div></div>`;
+  }
+
+  // One change = one call; the integration only rewrites the given fields.
+  _schedAction(d, value) {
+    const progs = this._schedule(d.sched);
+    const program = Number(d.prog);
+    const p = progs && progs[program - 1];
+    if (!p) return;
+    const slots = (p.creneaux || []).map((c) => ({ start: c.debut, end: c.fin }));
+    const j = Number(d.slot);
+    const data = {};
+    if (d.field === "enabled") data.enabled = !p.actif;
+    else if (d.field === "thermo") data.thermoregulated = !p.thermoregule;
+    else if (d.field === "speed") data.speed = d.value;
+    else if (d.field === "day") {
+      const days = SCHED_DAYS.filter(([, , name]) => (p.jours || []).includes(name)).map(([key]) => key);
+      data.days = days.includes(d.value) ? days.filter((k) => k !== d.value) : [...days, d.value];
+    } else if (d.field === "remove") {
+      slots.splice(j, 1);
+      data.slots = slots;
+    } else if (d.field === "add") {
+      const start = slots.length ? toQuarter(slots[slots.length - 1].end) : 32;
+      if (slots.length >= SCHED_MAX_SLOTS || start >= 96) return;
+      slots.push({ start: fromQuarter(start), end: fromQuarter(Math.min(96, start + 4)) });
+      data.slots = slots;
+    } else if ((d.field === "start" || d.field === "end") && slots[j]) {
+      slots[j][d.field] = value;
+      if (toQuarter(slots[j].start) >= toQuarter(slots[j].end)) return;
+      data.slots = slots;
+    } else return;
+    this._call(DOMAIN, "set_schedule", { entity_id: d.sched, program, ...data });
+  }
+
   _chipsSetting(eid, label) {
     const st = this._st(eid);
     const options = (st && st.attributes.options) || [];
@@ -702,7 +798,9 @@ class VigipoolCard extends HTMLElement {
           </div>` : ""}
         </div>`);
     }
-    return `<div class="section"><div class="h">Filtration &amp; chauffage</div><div class="eq-grid" style="grid-template-columns:repeat(${tiles.length},minmax(0,1fr))">${tiles.join("")}</div></div>`;
+    return `<div class="section"><div class="row"><div class="h">Filtration &amp; chauffage</div>${this._schedGear(v.filtSched, "sched_filt", "Programmes de filtration")}</div>
+      ${this._open.has("sched_filt") ? this._schedPanel(v.filtSched, "Programmes de filtration", true) : ""}
+      <div class="eq-grid" style="grid-template-columns:repeat(${tiles.length},minmax(0,1fr))">${tiles.join("")}</div></div>`;
   }
 
   _lightHtml(v) {
@@ -793,7 +891,9 @@ class VigipoolCard extends HTMLElement {
             `<button class="chip ${o === st.state ? "on" : ""}" aria-pressed="${o === st.state}" data-select="${esc(ctrl)}" data-option="${esc(o)}">${esc(o)}</button>`).join("")}</div>` : ""}
         </div>`;
     });
-    return `<div class="section"><div class="h">Auxiliaires</div><div class="eq-grid" style="grid-template-columns:repeat(${Math.min(tiles.length, 2)},minmax(0,1fr))">${tiles.join("")}</div></div>`;
+    return `<div class="section"><div class="row"><div class="h">Auxiliaires</div>${this._schedGear(v.auxSched, "sched_aux", "Programmes de l'auxiliaire")}</div>
+      ${this._open.has("sched_aux") ? this._schedPanel(v.auxSched, "Programmes de l'auxiliaire", false) : ""}
+      <div class="eq-grid" style="grid-template-columns:repeat(${Math.min(tiles.length, 2)},minmax(0,1fr))">${tiles.join("")}</div></div>`;
   }
 
   _footer(v) {
@@ -821,7 +921,9 @@ class VigipoolCard extends HTMLElement {
     const el = ev.target.closest("button");
     if (!el || el.disabled) return;
     const d = el.dataset;
-    if (d.toggle) {
+    if (d.sched) {
+      this._schedAction(d);
+    } else if (d.toggle) {
       const on = this._on(d.toggle);
       this._call("homeassistant", on ? "turn_off" : "turn_on", { entity_id: d.toggle });
     } else if (d.select) {
@@ -869,7 +971,9 @@ class VigipoolCard extends HTMLElement {
 
   _onChange(ev) {
     const el = ev.target;
-    if (el.dataset && el.dataset.bright) {
+    if (el.dataset && el.dataset.sched) {
+      this._schedAction(el.dataset, el.value);
+    } else if (el.dataset && el.dataset.bright) {
       this._call("light", "turn_on", { entity_id: el.dataset.bright, brightness_pct: Number(el.value) });
     }
   }
@@ -1018,6 +1122,13 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--vp-accent);outl
 .config .setting{background:var(--card-background-color,#fff)}
 .setting.wide{grid-column:1/-1}
 .step:disabled{opacity:.4;cursor:default}
+.sched .chips.days{grid-template-columns:repeat(7,minmax(0,1fr))}
+.sched .chips.days .chip{padding:0}
+.sched-name{font-weight:600;color:inherit}
+.slot{display:flex;align-items:center;gap:8px;margin-top:8px}
+.slot .time{flex:1;min-width:0;min-height:36px;padding:0 8px;border-radius:8px;border:1px solid var(--vp-line);background:var(--card-background-color,#fff);color:inherit;font:inherit;font-size:13px}
+.slot .del{width:36px;height:36px;flex-shrink:0}
+.sched .add{margin-top:8px}
 .lbl{width:74px;flex-shrink:0}
 input[type=range]{flex:1;accent-color:var(--vp-accent);height:28px;min-width:0}
 .val{width:44px;text-align:right;font-size:13px}
