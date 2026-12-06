@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0
+- Tild VP : bouton ⚙ sur « Filtration & chauffage » et sur « Auxiliaires » pour modifier les programmes hebdomadaires : actif ou non, jours, créneaux (3 au maximum, par quarts d'heure), et pour la filtration vitesse et thermorégulation. Chaque changement est envoyé aussitôt au coffret.
+- Demande Vigipool Local 0.8.0 (action `vigipool_local.set_schedule`) ; avec une version plus ancienne, le bouton n'apparaît pas. Le programme d'éclairage, d'un autre format, n'est pas modifiable.
+
 ## 0.7.2
 - Plusieurs centrales Vigipool : nouvelle option « Centrale (pont) Vigipool » pour choisir celle dont la carte affiche les modules. Sans choix, la carte reprend toutes les centrales comme avant.
 - Tild VP : le mode hivernage est reconnu (Vigipool Local 0.7.2).
