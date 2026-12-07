@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.10.0
+- Éclairage Tild VP : compatible avec Vigipool Local 0.10.0, où l'éclairage devient une lumière Home Assistant complète (effets et luminosité). La carte garde les 4 boutons d'intensité plutôt qu'un curseur, et la liste des couleurs pilote la lumière directement.
+
 ## 0.9.1
 - Pastille « Couverture » : compatible avec Vigipool Local 0.9.0, où le capteur affiche Ouverte / Fermée (`on` = ouverte). Les versions plus anciennes restent bien lues.
 

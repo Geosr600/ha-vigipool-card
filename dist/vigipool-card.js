@@ -8,7 +8,7 @@
  * heat pump, light) are picked in the editor.
  */
 
-const VERSION = "0.9.1";
+const VERSION = "0.10.0";
 const DOMAIN = "vigipool_local";
 
 /* ------------------------------------------------------------------ */
@@ -816,7 +816,10 @@ class VigipoolCard extends HTMLElement {
     const mode = modeSt && !UNAVAILABLE.has(modeSt.state) ? modeSt.state : null;
     const on = v.light ? this._on(v.light) : v.lightState ? this._on(v.lightState) : !!mode && !/^off$/i.test(mode);
     const colorModes = (st && st.attributes.supported_color_modes) || [];
-    const dimmable = colorModes.some((m) => m !== "onoff");
+    // Tild VP / Antea M: 4 intensity steps (select), shown as buttons even
+    // when the light itself is dimmable (Vigipool Local 0.10.0).
+    const levelSt = this._st(v.lightLevel);
+    const dimmable = colorModes.some((m) => m !== "onoff") && !levelSt;
     const bright = st && st.attributes.brightness ? Math.round((st.attributes.brightness / 255) * 100) : 0;
     // Scenes: the light's own effects, else the Vigipool colour / sequence select.
     const codeSt = this._st(v.lightCode);
@@ -827,7 +830,6 @@ class VigipoolCard extends HTMLElement {
     // Favourites from the editor, in the chosen order, matched to the real option names.
     const wanted = [].concat(this._config.light_favorites || []).map(sceneKey);
     const favs = wanted.map((k) => effects.find((fx) => sceneKey(fx) === k)).filter((fx, i, a) => fx && a.indexOf(fx) === i);
-    const levelSt = this._st(v.lightLevel);
     const level = levelSt && !UNAVAILABLE.has(levelSt.state) ? levelSt.state : null;
     const speedSt = this._st(v.lightSpeed);
     const isSequence = !!effect && /^s[ée]quence/i.test(effect);
@@ -857,7 +859,7 @@ class VigipoolCard extends HTMLElement {
           <span class="swatch big" style="background:${on && effect ? sceneColor(effect) : "transparent"}"></span>
           <select class="scene-select" aria-label="Couleur ou séquence" data-scene="${esc(fromCode ? v.lightCode : v.light)}" data-kind="${fromCode ? "select" : "effect"}" data-value="${on && effect ? esc(effect) : ""}">
             <option value="" disabled ${on && effect ? "" : "selected"}>Choisir…</option>
-            ${effects.map((fx) => `<option value="${esc(fx)}" ${on && fx === effect ? "selected" : ""}>${esc(fromCode && /^s[ée]quence/i.test(fx) ? "Séquence · " + short(fx) : fx)}</option>`).join("")}
+            ${effects.map((fx) => `<option value="${esc(fx)}" ${on && fx === effect ? "selected" : ""}>${esc(/^s[ée]quence\s/i.test(fx) ? "Séquence · " + short(fx) : fx)}</option>`).join("")}
           </select>
         </div>` : ""}
         ${favs.length ? `<div class="scenes">${favs.map((fx) =>

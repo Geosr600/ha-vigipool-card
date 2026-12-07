@@ -667,3 +667,24 @@ test("0.9.1: cover as an opening sensor (on = open) and the old way (on = closed
   card.hass = { ...hass, states: { ...hass.states, "binary_sensor.cover": { state: "off", attributes: { device_class: "opening" } } } };
   assert.ok(foot().includes("Couverture fermée"));
 });
+
+test("0.10.0: Tild VP light with effects and stepped brightness keeps the intensity buttons", () => {
+  const w = setup();
+  const hass = makeHass();
+  for (const k of ["light.piscine", "number.light_timer"]) delete hass.states[k];
+  addModule(hass, "t1", "Tild VP", "Tild VP", [
+    ["light.tild", "light", S("on", { supported_color_modes: ["brightness"], brightness: 191, effect_list: CODES, effect: "Lagon", friendly_name: "Tild VP Éclairage" })],
+    ["select.tild_code", "light_code", S("Lagon", { options: CODES })],
+    ["select.tild_level", "light_bright", S("75 %", { options: ["25 %", "50 %", "75 %", "100 %"] })],
+  ]);
+  const card = mount(w, { title: "Piscine", light_favorites: ["Rouge"] }, hass);
+  const q = (sel) => card.shadowRoot.querySelector(sel);
+  assert.equal(q('input[data-bright]'), null);
+  assert.ok(q('[data-select="select.tild_level"][data-option="100 %"]'));
+  const scene = q('select[data-scene="light.tild"]');
+  assert.equal(scene.dataset.kind, "effect");
+  assert.equal(scene.value, "Lagon");
+  assert.ok(card.shadowRoot.textContent.includes("Séquence · Magique"));
+  q('[data-effect="light.tild"][data-option="Rouge"]').click();
+  assert.deepEqual(hass.calls, [["light", "turn_on", { entity_id: "light.tild", effect: "Rouge" }]]);
+});
