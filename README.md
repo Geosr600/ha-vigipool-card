@@ -77,7 +77,7 @@ temp_alert: 15      # alerte « eau froide » sous ce seuil (sauf en hivernage)
 
 Avec **plusieurs centrales** Vigipool (plusieurs ponts dans l'intégration), choisissez dans l'éditeur la centrale dont la carte affiche les modules (`hub` : identifiant de l'entrée de configuration). Sans choix, la carte reprend les modules de toutes les centrales ; mettez une carte par centrale pour les séparer.
 
-Les entités des mesures (`ph`, `ph_setpoint`, `orp`, `orp_setpoint`, `temperature`) peuvent aussi être imposées, par exemple pour une sonde d'une autre marque. `show_electrolyser`, `show_dosing`, `show_auxiliaries`, `show_footer` : `false` pour masquer une partie.
+Dans l'éditeur, choisir une centrale ou un module **remplit les champs** avec les entités trouvées (`ph`, `ph_setpoint`, `orp`, `orp_setpoint`, `temperature`, `pump`, `pump_mode`, `light`, `light_timer`) ; le bouton **Détecter les entités** complète les champs encore vides. Chaque champ reste modifiable, par exemple pour une sonde d'une autre marque, et un champ vide reste détecté automatiquement. `show_electrolyser`, `show_dosing`, `show_auxiliaries`, `show_footer` : `false` pour masquer une partie.
 
 Les jauges du haut s'affichent automatiquement selon les sondes présentes (sans sonde redox, pas de jauge redox). `gauge_ph`, `gauge_orp`, `gauge_temperature` : `show` pour forcer l'affichage, `hide` pour masquer, `auto` (par défaut) pour la détection automatique.
 

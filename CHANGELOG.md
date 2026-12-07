@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.0
+- Éditeur : quand on choisit une **centrale** ou un **module**, les entités trouvées (pH, redox, consignes, température, pompe, éclairage, minuterie) sont **écrites dans les champs** au lieu de rester vides. Chacun peut ensuite les modifier ou compléter ceux restés vides.
+- Nouveau bouton **« Détecter les entités »** : remplit les champs encore vides, sans toucher à ceux déjà renseignés.
+- En changeant de centrale ou de module, les champs remplis par la détection suivent le nouveau choix ; ceux modifiés à la main sont conservés. Un module qui n'appartient pas à la nouvelle centrale est retiré.
+- Un champ laissé vide reste détecté automatiquement, comme avant : les cartes existantes ne changent pas.
+- Sans débit, une mesure Vigipool Local écrite dans les options est grisée comme les autres ; seule une sonde d'une autre marque ne l'est pas.
+
 ## 0.13.0
 - Nouvelle option **« Module affiché »** (`module`) : la carte ne montre que ce qui vient d'un seul module (Tild VP, Phileo VP, Oxeo VP…), pour poser une carte par module. Vide, elle regroupe tout comme avant.
 - Une carte par module garde le bouton ⚙ et ses réglages, prend le nom du module si aucun titre n'est donné, et lit toujours le débit des autres modules pour griser ses mesures.

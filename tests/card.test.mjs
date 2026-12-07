@@ -283,9 +283,15 @@ test("no flow: last measures are dimmed, labelled and raise no alert", () => {
   assert.equal(pill(card), "Pas de débit");
 
   // A measure picked by the user (another brand) does not depend on the Vigipool flow
-  const card2 = mount(w, { ...CONFIG, orp: "sensor.orp" }, hass);
+  hass.states["sensor.autre_orp"] = st(560);
+  const card2 = mount(w, { ...CONFIG, orp: "sensor.autre_orp" }, hass);
   assert.equal(card2.shadowRoot.querySelectorAll(".tile.stale").length, 2);
   assert.match(pill(card2), /Mesure hors plage/);
+
+  // A Vigipool Local entity written in the options (editor detection) still depends on it
+  const card3 = mount(w, { ...CONFIG, orp: "sensor.orp", ph: "sensor.ph" }, hass);
+  assert.equal(card3.shadowRoot.querySelectorAll(".tile.stale").length, 3);
+  assert.equal(pill(card3), "Pas de débit");
 });
 
 test("water temperature: alert only when cold, never while wintering", () => {
@@ -747,4 +753,92 @@ test("0.13.0: card limited to one module, flow still read from the others", () =
   card.hass = hass;
   assert.equal(root.querySelector(".title").textContent, "Piscine");
   assert.ok(text().includes("Régulation pH"));
+});
+
+function mountEditor(w, config, hass) {
+  const editor = w.customElements.get("vigipool-card").getConfigElement();
+  const emitted = [];
+  editor.addEventListener("config-changed", (ev) => emitted.push(JSON.parse(JSON.stringify(ev.detail.config))));
+  editor.setConfig(config);
+  editor.hass = hass;
+  w.document.body.appendChild(editor);
+  const forms = [...editor.shadowRoot.querySelectorAll("ha-form")];
+  // What ha-form does when the user changes one field.
+  const change = (patch) => forms[0].dispatchEvent(new w.CustomEvent("value-changed", { detail: { value: { ...forms[0].data, ...patch } } }));
+  return { editor, emitted, forms, change, last: () => emitted[emitted.length - 1] };
+}
+
+test("0.14.0: the editor fills the options with the detected entities", () => {
+  const w = setup();
+  const hass = makeHass();
+  for (const d of Object.values(hass.devices)) d.config_entries = ["A"];
+  addModule(hass, "t1", "Tild VP", "Tild VP", [
+    ["sensor.tild_temp", "water_temp", S(21)],
+    ["switch.tild_filt", "filtration", S("off")],
+    ["light.tild", "light", S("off")],
+    ["number.tild_timer", "light_timer_minutes", S(0)],
+  ]);
+  hass.devices.t1.config_entries = ["B"];
+
+  const e = mountEditor(w, { title: "Piscine" }, hass);
+  // Two forms sharing the same options: title / centrale / module, then the rest
+  assert.equal(e.forms[0].schema.map((s) => s.name).join(), "title,hub,module");
+  assert.ok(e.forms[1].schema.length >= 4);
+  assert.equal(e.forms[1].computeLabel({ name: "heat_pump" }), "Pompe à chaleur");
+  assert.equal(e.forms[0].data.title, "Piscine");
+  assert.equal(e.emitted.length, 0, "opening the editor changes nothing");
+
+  // Choosing a centrale fills what it provides
+  e.change({ hub: "A" });
+  assert.deepEqual(e.last(), { title: "Piscine", hub: "A", ph: "sensor.ph", ph_setpoint: "number.ph_sp", orp: "sensor.orp",
+    orp_setpoint: "number.zelia_orp", temperature: "sensor.temp" });
+  assert.equal(e.forms[1].data.ph, "sensor.ph", "both forms follow");
+
+  // A field changed by hand is kept when the centrale changes; the others follow
+  e.change({ orp: "sensor.autre_orp" });
+  e.change({ hub: "B" });
+  assert.deepEqual(e.last(), { title: "Piscine", hub: "B", orp: "sensor.autre_orp", temperature: "sensor.tild_temp",
+    pump: "switch.tild_filt", light: "light.tild", light_timer: "number.tild_timer" });
+
+  // One module of that centrale, then a centrale it does not belong to: the module is dropped
+  e.change({ module: "t1" });
+  assert.equal(e.last().module, "t1");
+  e.change({ hub: "A" });
+  assert.equal(e.last().module, undefined);
+  assert.equal(e.last().ph, "sensor.ph");
+  assert.equal(e.last().pump, undefined);
+  assert.equal(e.last().orp, "sensor.autre_orp");
+
+  // Any other option leaves the entities alone
+  const n = e.emitted.length;
+  e.change({ ph: "", title: "Bassin" });
+  assert.equal(e.emitted.length, n + 1);
+  assert.equal(e.last().ph, "");
+  assert.equal(e.last().title, "Bassin");
+});
+
+test("0.14.0: « Détecter les entités » fills the empty options only", () => {
+  const w = setup();
+  const hass = makeHass();
+  const e = mountEditor(w, { title: "Piscine", ph: "sensor.autre_ph", pump: "switch.aquagem" }, hass);
+  const button = e.editor.shadowRoot.querySelector(".detect button");
+  const note = () => e.editor.shadowRoot.querySelector(".note").textContent;
+  assert.match(note(), /champs vides/);
+  button.click();
+  assert.deepEqual(e.last(), { title: "Piscine", ph: "sensor.autre_ph", pump: "switch.aquagem", ph_setpoint: "number.ph_sp",
+    orp: "sensor.orp", orp_setpoint: "number.zelia_orp", temperature: "sensor.temp" });
+  assert.match(note(), /^4 champs remplis/);
+  button.click();
+  assert.equal(e.emitted.length, 1);
+  assert.match(note(), /Rien à ajouter/);
+
+  // Without the integration
+  const e2 = mountEditor(w, { title: "Piscine" }, { ...hass, entities: {} });
+  e2.editor.shadowRoot.querySelector(".detect button").click();
+  assert.equal(e2.emitted.length, 0);
+  assert.match(e2.editor.shadowRoot.querySelector(".note").textContent, /Aucune entité/);
+
+  // The card renders the same with the filled options
+  const card = mount(w, e.last(), hass);
+  assert.match(card.shadowRoot.textContent, /702/);
 });

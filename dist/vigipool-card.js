@@ -8,7 +8,7 @@
  * heat pump, light) are picked in the editor.
  */
 
-const VERSION = "0.13.0";
+const VERSION = "0.14.0";
 const DOMAIN = "vigipool_local";
 
 /* ------------------------------------------------------------------ */
@@ -81,6 +81,48 @@ function discover(hass, hub, device) {
     (models[model] = models[model] || {})[ent.translation_key] = eid;
   }
   return models;
+}
+
+// Options the editor fills in with the entities found (each stays editable).
+const FILL_ROLES = ["ph", "ph_setpoint", "orp", "orp_setpoint", "temperature", "pump", "pump_mode", "light", "light_timer"];
+
+// role -> entity_id found for one centrale / one module (empty = all).
+function detect(hass, hub, device) {
+  const models = discover(hass, hub, device);
+  const found = {};
+  for (const role of FILL_ROLES) {
+    const hit = ROLES[role].find(([model, key]) => models[model] && models[model][key]);
+    if (hit) found[role] = models[hit[0]][hit[1]];
+  }
+  return found;
+}
+
+// Fills the empty options only. Returns [config, number of options filled].
+function fillEmpty(hass, config) {
+  const found = detect(hass, config.hub, config.module);
+  const out = { ...config };
+  let count = 0;
+  for (const role of FILL_ROLES) {
+    if (!out[role] && found[role]) { out[role] = found[role]; count++; }
+  }
+  return [out, count];
+}
+
+// The centrale or the module changed: options that were empty or still held
+// the entity detected before follow the new choice; the ones picked by hand stay.
+function refill(hass, before, after) {
+  const out = { ...after };
+  const dev = out.module && hass.devices && hass.devices[out.module];
+  // A module of another centrale would leave the card empty.
+  if (out.hub && (before.hub || "") !== out.hub && dev && !(dev.config_entries || []).includes(out.hub)) delete out.module;
+  const was = detect(hass, before.hub, before.module);
+  const now = detect(hass, out.hub, out.module);
+  for (const role of FILL_ROLES) {
+    if (out[role] && out[role] !== was[role]) continue;
+    if (now[role]) out[role] = now[role];
+    else delete out[role];
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------------ */
@@ -171,6 +213,11 @@ class VigipoolCard extends HTMLElement {
     return { title: "Piscine" };
   }
 
+  static getConfigElement() {
+    return document.createElement("vigipool-card-editor");
+  }
+
+  // Fallback editor (and source of the schema of <vigipool-card-editor>).
   static getConfigForm() {
     const ent = (domain) => ({ entity: domain ? { domain } : {} });
     const num = (min, max, step, unit) => ({ number: { min, max, step, mode: "box", unit_of_measurement: unit } });
@@ -215,7 +262,7 @@ class VigipoolCard extends HTMLElement {
           ],
         },
         {
-          type: "expandable", name: "", title: "Mesures (détection automatique)", icon: "mdi:test-tube",
+          type: "expandable", name: "", title: "Mesures", icon: "mdi:test-tube",
           schema: [
             { name: "ph", selector: ent("sensor") },
             { name: "ph_setpoint", selector: ent(["number", "sensor", "input_number"]) },
@@ -441,11 +488,19 @@ class VigipoolCard extends HTMLElement {
     return v;
   }
 
-  // role: config key of the measure; one picked by the user is never "stale".
+  // An entity picked in the options that is not a Vigipool Local one (probe of
+  // another brand): it does not depend on the Vigipool flow.
+  _foreign(eid) {
+    if (!eid) return false;
+    const ent = this._hass.entities && this._hass.entities[eid];
+    return !ent || ent.platform !== DOMAIN;
+  }
+
+  // role: config key of the measure; one of another brand is never "stale".
   // floor: lowest value the scale must still show (thermometer only).
   _gauge(role, v, label, eid, unit, digits, lo, hi, margin, hint, floor = Infinity) {
     const val = this._num(eid);
-    const stale = val !== null && v.noFlow && !this._config[role];
+    const stale = val !== null && v.noFlow && !this._foreign(this._config[role]);
     if (stale) hint = "Dernière mesure";
     if (!eid) hint = "Aucune sonde"; // gauge forced on without a sensor
     const min = Math.min(lo - 2 * margin, floor), max = hi + 2 * margin;
@@ -1091,13 +1146,13 @@ const LABELS = {
   show_electrolyser: "Afficher l'électrolyseur", show_dosing: "Afficher le dosage", show_footer: "Afficher le pied de carte", show_auxiliaries: "Afficher les auxiliaires",
 };
 const HELPERS = {
-  hub: "Avec plusieurs centrales : celle dont la carte affiche les modules. Vide = toutes.",
+  hub: "Avec plusieurs centrales : celle dont la carte affiche les modules. Vide = toutes. Les entités trouvées sont renseignées plus bas.",
   module: "Pour une carte par module (Tild VP, Oxeo VP…). Vide = tous les modules regroupés. Sans titre, la carte prend le nom du module.",
   pump_mode: "Un select, un input_select ou un ventilateur avec préréglages. Ex. : Éco / Normal / Boost.",
   heat_pump: "Un thermostat (climate) ou un simple interrupteur.",
   light_timer: "Facultatif : nombre de minutes avant extinction (VigiBrio : détecté automatiquement).",
   light_favorites: "Les autres couleurs et séquences restent dans la liste déroulante. Vide = liste seule.",
-  ph: "Laisser vide pour la détection automatique (Vigipool Local).",
+  ph: "Renseigné par la détection, modifiable (sonde d'une autre marque…). Vide = détection automatique.",
   gauge_orp: "Automatique : la jauge n'apparaît que si la sonde existe (pas de sonde redox, pas de jauge redox).",
   temp_alert: "Pas d'alerte de température quand l'hivernage est actif.",
   temp_min: "Eau min, max et marge règlent l'étendue du thermomètre (du bleu au rouge), qui descend toujours 5 °C sous le seuil d'alerte.",
@@ -1202,6 +1257,103 @@ input[type=range]{flex:1;accent-color:var(--vp-accent);height:28px;min-width:0}
 @media (max-width:420px){.gauges{grid-template-columns:1fr!important}.eq-grid{grid-template-columns:1fr!important}}
 `;
 
+/* ------------------------------------------------------------------ */
+/* Editor                                                              */
+/* ------------------------------------------------------------------ */
+
+const EDITOR_STYLE = `
+.detect{display:flex;align-items:center;gap:12px;margin:16px 0}
+.detect button{font:inherit;font-size:14px;font-weight:500;cursor:pointer;flex-shrink:0;min-height:40px;padding:0 16px;border-radius:10px;
+  border:1px solid var(--primary-color,#0B6FB8);background:none;color:var(--primary-color,#0B6FB8)}
+.detect button:focus-visible{outline:2px solid var(--primary-color,#0B6FB8);outline-offset:2px}
+.note{font-size:12.5px;line-height:1.4;color:var(--secondary-text-color,#64748B)}
+`;
+const DETECT_NOTE = "Remplit les champs vides avec les entités Vigipool trouvées. Chaque champ reste modifiable.";
+
+// ha-form is only loaded once a core editor needed it.
+async function loadHaForm() {
+  if (customElements.get("ha-form")) return;
+  try {
+    if (!customElements.get("hui-button-card") && window.loadCardHelpers) {
+      (await window.loadCardHelpers()).createCardElement({ type: "button", entity: "sun.sun" });
+      await customElements.whenDefined("hui-button-card");
+    }
+    const button = customElements.get("hui-button-card");
+    if (button && button.getConfigElement) await button.getConfigElement();
+  } catch (err) { /* the forms show up as soon as Home Assistant loads ha-form */ }
+}
+
+// Same options as getConfigForm(), plus the detection: the entities found are
+// written in the options when the centrale or the module changes, or on demand.
+class VigipoolCardEditor extends HTMLElement {
+  setConfig(config) {
+    this._config = { ...config };
+    this._sync();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._sync();
+  }
+
+  connectedCallback() {
+    if (this._forms) return;
+    const root = this.attachShadow({ mode: "open" });
+    root.innerHTML = `<style>${EDITOR_STYLE}</style><ha-form></ha-form>
+      <div class="detect"><button type="button">Détecter les entités</button><div class="note" role="status">${DETECT_NOTE}</div></div>
+      <ha-form></ha-form>`;
+    const { schema, computeLabel, computeHelper } = VigipoolCard.getConfigForm();
+    const head = ["title", "hub", "module"];
+    const parts = [schema.filter((s) => head.includes(s.name)), schema.filter((s) => !head.includes(s.name))];
+    this._forms = [...root.querySelectorAll("ha-form")];
+    this._forms.forEach((form, i) => {
+      form.schema = parts[i];
+      form.computeLabel = computeLabel;
+      form.computeHelper = computeHelper;
+      form.addEventListener("value-changed", (ev) => {
+        ev.stopPropagation();
+        this._changed(ev.detail.value);
+      });
+    });
+    this._note = root.querySelector(".note");
+    root.querySelector("button").addEventListener("click", () => this._detect());
+    loadHaForm();
+    this._sync();
+  }
+
+  _sync() {
+    if (!this._forms || !this._config) return;
+    for (const form of this._forms) {
+      form.hass = this._hass;
+      form.data = this._config;
+    }
+  }
+
+  _changed(next) {
+    const before = this._config || {};
+    const scope = (c) => `${c.hub || ""}|${c.module || ""}`;
+    const config = this._hass && scope(before) !== scope(next) ? refill(this._hass, before, next) : { ...next };
+    this._note.textContent = DETECT_NOTE;
+    this._emit(config);
+  }
+
+  _detect() {
+    if (!this._hass || !this._config) return;
+    const [config, count] = fillEmpty(this._hass, this._config);
+    this._note.textContent = count ? `${count} champ${count > 1 ? "s" : ""} rempli${count > 1 ? "s" : ""}. Vérifiez-les plus bas.`
+      : Object.keys(detect(this._hass, config.hub, config.module)).length ? "Rien à ajouter : les champs détectables sont déjà remplis."
+      : "Aucune entité Vigipool Local trouvée pour ce choix.";
+    if (count) this._emit(config);
+  }
+
+  _emit(config) {
+    this._config = config;
+    this._sync();
+    this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+  }
+}
+
+if (!customElements.get("vigipool-card-editor")) customElements.define("vigipool-card-editor", VigipoolCardEditor);
 if (!customElements.get("vigipool-card")) customElements.define("vigipool-card", VigipoolCard);
 window.customCards = window.customCards || [];
 if (!window.customCards.some((c) => c.type === "vigipool-card")) {
