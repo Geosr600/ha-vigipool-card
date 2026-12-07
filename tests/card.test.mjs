@@ -655,3 +655,15 @@ test("no programme ⚙ without the action or with an unknown layout", () => {
     card.remove();
   }
 });
+
+test("0.9.1: cover as an opening sensor (on = open) and the old way (on = closed)", () => {
+  const w = setup();
+  const hass = makeHass();
+  const card = mount(w, CONFIG, hass);
+  const foot = () => card.shadowRoot.querySelector(".footer").textContent;
+  assert.ok(foot().includes("Couverture ouverte"));  // old sensor, off
+  card.hass = { ...hass, states: { ...hass.states, "binary_sensor.cover": { state: "on", attributes: { device_class: "opening" } } } };
+  assert.ok(foot().includes("Couverture ouverte"));
+  card.hass = { ...hass, states: { ...hass.states, "binary_sensor.cover": { state: "off", attributes: { device_class: "opening" } } } };
+  assert.ok(foot().includes("Couverture fermée"));
+});

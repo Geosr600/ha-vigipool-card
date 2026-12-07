@@ -8,7 +8,7 @@
  * heat pump, light) are picked in the editor.
  */
 
-const VERSION = "0.9.0";
+const VERSION = "0.9.1";
 const DOMAIN = "vigipool_local";
 
 /* ------------------------------------------------------------------ */
@@ -919,7 +919,12 @@ class VigipoolCard extends HTMLElement {
     if (v.winter) chips.push(`<button class="fchip" data-more="${esc(v.winters.find((e) => this._on(e)) || v.winter)}">${icon("snow", 14)}Hivernage ${v.winterOn ? "activé" : "désactivé"}</button>`);
     const rssi = this._num(v.rssi);
     if (v.rssi) chips.push(`<button class="fchip" data-more="${esc(v.rssi)}">${icon("wifi", 14)}Wi-Fi ${rssi === null ? "—" : this._fmt(rssi, 0) + " dBm"}</button>`);
-    if (v.cover) chips.push(`<button class="fchip" data-more="${esc(v.cover)}">${icon("cover", 14)}Couverture ${this._on(v.cover) ? "fermée" : "ouverte"}</button>`);
+    if (v.cover) {
+      // Vigipool Local 0.9.0: "opening" sensor, on = open. Before: on = closed.
+      const cst = this._st(v.cover);
+      const closed = cst && cst.attributes.device_class === "opening" ? cst.state === "off" : this._on(v.cover);
+      chips.push(`<button class="fchip" data-more="${esc(v.cover)}">${icon("cover", 14)}Couverture ${cst && UNAVAILABLE.has(cst.state) ? "—" : closed ? "fermée" : "ouverte"}</button>`);
+    }
     if (v.clouds.length) {
       // Only the module acting as the hub is linked to the Vigipool cloud.
       const linked = v.clouds.find((e) => this._on(e));

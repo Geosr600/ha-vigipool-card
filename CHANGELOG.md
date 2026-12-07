@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.9.1
+- Pastille « Couverture » : compatible avec Vigipool Local 0.9.0, où le capteur affiche Ouverte / Fermée (`on` = ouverte). Les versions plus anciennes restent bien lues.
+
 ## 0.9.0
 - Éclairage : les couleurs et séquences passent dans une liste déroulante (avec une pastille de la couleur en cours), la carte est bien plus compacte.
 - Nouvelle option **Couleurs favorites** (`light_favorites`) : les couleurs choisies dans l'éditeur s'affichent en boutons sur la carte, dans l'ordre choisi. Sans favori, seule la liste apparaît.
