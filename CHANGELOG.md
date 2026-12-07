@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.12.1
+- Le débit du Tild VP (Vigipool Local 0.13.0) est reconnu : pastille « Débit OK / Pas de débit », et mesures grisées sans débit, quand aucun autre module ne le fournit.
+
 ## 0.12.0
 - Minuterie d'éclairage : boutons − / + par quarts d'heure sous les raccourcis Off / 1 h / 2 h / 4 h, pour choisir 1 h 15, 1 h 30… La durée restante s'affiche entre les deux.
 

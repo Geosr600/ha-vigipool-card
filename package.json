@@ -1,6 +1,6 @@
 {
   "name": "ha-vigipool-card",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "private": true,
   "description": "Carte Home Assistant pour piloter sa piscine Vigipool",
   "license": "MIT",

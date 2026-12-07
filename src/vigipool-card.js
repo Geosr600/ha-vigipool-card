@@ -8,7 +8,7 @@
  * heat pump, light) are picked in the editor.
  */
 
-const VERSION = "0.12.0";
+const VERSION = "0.12.1";
 const DOMAIN = "vigipool_local";
 
 /* ------------------------------------------------------------------ */
@@ -23,7 +23,7 @@ const ROLES = {
   orp_setpoint: [["Oxeo VP", "orp_setpoint"], ["Daisy OX", "orp_setpoint"], ["Antea M", "orp_setpoint"], ["Zelia VP", "consigne_orp"]],
   temperature: [["Zelia VP", "water_temp"], ["Ofix VP", "water_temp"], ["Tild VP", "water_temp"], ["Antea M", "temperature"]],
   conductivity: [["Zelia VP", "conductivity"]],
-  flow: [["Antea OX", "flow_on"], ["Phileo VP", "flow_on"], ["Zelia VP", "flow_on"], ["Ofix VP", "flow_on"]],
+  flow: [["Antea OX", "flow_on"], ["Phileo VP", "flow_on"], ["Zelia VP", "flow_on"], ["Ofix VP", "flow_on"], ["Tild VP", "flow_on"]],
   cover: [["Zelia VP", "cover"], ["Tild VP", "cover"]],
   winter: [["Zelia VP", "winter_mode"], ["Phileo VP", "winter_mode"], ["Antea OX", "winter_mode"], ["Tild VP", "winter_mode"]],
   rssi: [["Phileo VP", "rssi"], ["Tild VP", "rssi"], ["Ofix VP", "rssi"], ["Zelia VP", "rssi"], ["Antea OX", "rssi"], ["Antea M", "rssi"]],
