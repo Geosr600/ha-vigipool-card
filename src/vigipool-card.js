@@ -8,7 +8,7 @@
  * heat pump, light) are picked in the editor.
  */
 
-const VERSION = "0.12.2";
+const VERSION = "0.13.0";
 const DOMAIN = "vigipool_local";
 
 /* ------------------------------------------------------------------ */
@@ -67,7 +67,8 @@ const DOSING_MODELS = {
 const MODULE_ORDER = ["Phileo VP", "Daisy pH", "Oxeo VP", "Daisy OX", "Lynx VP"];
 
 // `hub`: config entry id of one centrale (bridge). Empty = every centrale.
-function discover(hass, hub) {
+// `device`: device id of one module. Empty = every module.
+function discover(hass, hub, device) {
   const models = {}; // model -> { key: entity_id }
   if (!hass || !hass.entities) return models;
   for (const [eid, ent] of Object.entries(hass.entities)) {
@@ -76,6 +77,7 @@ function discover(hass, hub) {
     const model = dev && dev.model;
     if (!model) continue;
     if (hub && !(dev.config_entries || []).includes(hub)) continue;
+    if (device && ent.device_id !== device) continue;
     (models[model] = models[model] || {})[ent.translation_key] = eid;
   }
   return models;
@@ -176,6 +178,7 @@ class VigipoolCard extends HTMLElement {
       schema: [
         { name: "title", selector: { text: {} } },
         { name: "hub", selector: { config_entry: { integration: DOMAIN } } },
+        { name: "module", selector: { device: { integration: DOMAIN } } },
         {
           type: "expandable", name: "", title: "Filtration, chauffage et éclairage", icon: "mdi:pool",
           schema: [
@@ -340,14 +343,24 @@ class VigipoolCard extends HTMLElement {
   _models() {
     const { entities, devices } = this._hass;
     const hub = this._config.hub || "";
+    const module = this._config.module || "";
     if (this._scan === undefined || this._scanEntities !== entities || this._scanDevices !== devices
-        || this._scanHub !== hub) {
+        || this._scanHub !== hub || this._scanModule !== module) {
       this._scanEntities = entities;
       this._scanDevices = devices;
       this._scanHub = hub;
-      this._scan = discover(this._hass, hub);
+      this._scanModule = module;
+      this._scan = discover(this._hass, hub, module);
+      // One module only: the others are still read for the flow.
+      this._scanAll = module ? discover(this._hass, hub) : this._scan;
     }
     return this._scan;
+  }
+
+  // Name of the module of a card limited to one module.
+  _moduleName() {
+    const dev = this._config.module && this._hass.devices && this._hass.devices[this._config.module];
+    return dev ? dev.name_by_user || dev.name || dev.model : "";
   }
 
   _view(m) {
@@ -360,7 +373,9 @@ class VigipoolCard extends HTMLElement {
     v.orpSet = use(this._role("orp_setpoint", m));
     v.temp = use(this._role("temperature", m));
     v.cond = use(this._role("conductivity", m));
-    v.flow = use(this._role("flow", m));
+    // The flow of another module (Phileo VP...) still dims the measures of
+    // a card limited to one module.
+    v.flow = use(this._role("flow", m) || this._role("flow", this._scanAll || m));
     v.cover = use(this._role("cover", m));
     v.winter = use(this._role("winter", m));
     v.rssi = use(this._role("rssi", m));
@@ -511,7 +526,7 @@ class VigipoolCard extends HTMLElement {
       <div class="head">
         <div class="logo">${icon("pool", 26, "#fff")}</div>
         <div class="grow">
-          <div class="title">${esc(this._config.title ?? "Piscine")}</div>
+          <div class="title">${esc(this._config.title || this._moduleName() || "Piscine")}</div>
           <div class="sub"><span class="dot ${v.offline ? "off" : ""}"></span>${status}</div>
         </div>
         ${pill}
@@ -1058,6 +1073,7 @@ class VigipoolCard extends HTMLElement {
 const LABELS = {
   title: "Titre",
   hub: "Centrale (pont) Vigipool",
+  module: "Module affiché",
   pump: "Pompe de filtration (marche/arrêt)",
   pump_mode: "Vitesse / mode de la pompe",
   heat_pump: "Pompe à chaleur",
@@ -1076,6 +1092,7 @@ const LABELS = {
 };
 const HELPERS = {
   hub: "Avec plusieurs centrales : celle dont la carte affiche les modules. Vide = toutes.",
+  module: "Pour une carte par module (Tild VP, Oxeo VP…). Vide = tous les modules regroupés. Sans titre, la carte prend le nom du module.",
   pump_mode: "Un select, un input_select ou un ventilateur avec préréglages. Ex. : Éco / Normal / Boost.",
   heat_pump: "Un thermostat (climate) ou un simple interrupteur.",
   light_timer: "Facultatif : nombre de minutes avant extinction (VigiBrio : détecté automatiquement).",

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.0
+- Nouvelle option **« Module affiché »** (`module`) : la carte ne montre que ce qui vient d'un seul module (Tild VP, Phileo VP, Oxeo VP…), pour poser une carte par module. Vide, elle regroupe tout comme avant.
+- Une carte par module garde le bouton ⚙ et ses réglages, prend le nom du module si aucun titre n'est donné, et lit toujours le débit des autres modules pour griser ses mesures.
+
 ## 0.12.2
 Pour Vigipool Local 0.16.0, où le restant du bidon est lu sur le module.
 - Réglage ⚙ renommé « Volume du bidon (neuf) », par demi-litres. Le restant s'affiche même si le volume n'est pas encore renseigné.

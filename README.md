@@ -52,6 +52,7 @@ Tout se règle dans l'éditeur visuel. En YAML :
 type: custom:vigipool-card
 title: Piscine
 hub: 0123456789abcdef0123456789abcdef  # centrale à afficher (facultatif)
+module: 0123456789abcdef0123456789abcdef  # un seul module (identifiant d'appareil), pour une carte par module (facultatif)
 pump: switch.pompe_filtration          # switch / fan / input_boolean
 pump_mode: select.pompe_vitesse        # select / input_select / fan (préréglages)
 heat_pump: climate.pac                 # climate, ou un interrupteur…

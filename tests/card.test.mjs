@@ -716,3 +716,35 @@ test("0.11.0: Tild VP pump tile shows the real pump state and toggles the contin
     ["number", "set_value", { entity_id: "number.tild_timer", value: 75 }],
   ]);
 });
+
+test("0.13.0: card limited to one module, flow still read from the others", () => {
+  const w = setup();
+  const hass = makeHass();
+  addModule(hass, "ox1", "Oxeo VP", "Oxeo VP", [
+    ["sensor.ox_orp", "orp", S(680, { unit_of_measurement: "mV" })],
+    ["number.ox_set", "orp_setpoint", S(650, { min: 500, max: 750 })],
+    ["sensor.ox_tank", "tank_remaining", S(13, { capacity: 20 })],
+    ["button.ox_refill", "tank_refilled", S("unknown")],
+    ["number.ox_bac", "vol_bac", S(20, { min: 0.5, max: 60 })],
+  ]);
+  addModule(hass, "t1", "Tild VP", "Tild VP", [
+    ["light.tild", "light", S("on", { supported_color_modes: ["onoff"], friendly_name: "Tild VP Éclairage" })],
+  ]);
+  const card = mount(w, { module: "ox1" }, hass);
+  const root = card.shadowRoot;
+  const text = () => root.textContent.replace(/\s+/g, " ");
+  assert.equal(root.querySelector(".title").textContent, "Oxeo VP");
+  assert.ok(text().includes("Chlore liquide"));
+  assert.ok(text().includes("13,0 / 20 L"));
+  // Nothing of the other modules: no pH regulation, no lighting
+  assert.ok(!text().includes("Régulation pH"));
+  assert.equal(root.querySelector('[data-toggle="light.tild"]'), null);
+  // The ⚙ button and its folded settings are kept
+  root.querySelector('[data-config="dose_Oxeo VP"]').click();
+  assert.match(text(), /Consigne redox − 650 mV \+/);
+  // Back to every module
+  card.setConfig({ title: "Piscine" });
+  card.hass = hass;
+  assert.equal(root.querySelector(".title").textContent, "Piscine");
+  assert.ok(text().includes("Régulation pH"));
+});
