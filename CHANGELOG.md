@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.2
+Pour Vigipool Local 0.16.0, où le restant du bidon est lu sur le module.
+- Réglage ⚙ renommé « Volume du bidon (neuf) », par demi-litres. Le restant s'affiche même si le volume n'est pas encore renseigné.
+
 ## 0.12.1
 - Le débit du Tild VP (Vigipool Local 0.13.0) est reconnu : pastille « Débit OK / Pas de débit », et mesures grisées sans débit, quand aucun autre module ne le fournit.
 

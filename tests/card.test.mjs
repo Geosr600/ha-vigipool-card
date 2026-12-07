@@ -183,7 +183,7 @@ test("pending tank capacity and unavailable values do not break rendering", () =
   });
   const card = mount(w, CONFIG, hass);
   const text = card.shadowRoot.textContent;
-  assert.match(text, /Réglez la contenance du bidon/);
+  assert.match(text, /Réglez le volume du bidon/);
   assert.match(text, /—/);
 });
 
@@ -250,7 +250,7 @@ test("⚙ buttons open the settings of the electrolyser and the pH regulation", 
   root.querySelector('[data-config="dose_Phileo VP"]').click();
   assert.match(text(), /Consigne pH − 7,20 \+/);
   assert.match(text(), /Dose max par jour − 0,4 L \+/);
-  assert.match(text(), /Contenance du bidon − à régler \+/);
+  assert.match(text(), /Volume du bidon \(neuf\) − à régler \+/);
   root.querySelector('[data-num="number.ph_sp"][data-delta="0.05"]').click();
   root.querySelector('[data-num="number.volmax"][data-delta="-0.1"]').click();
   root.querySelector('[data-num="number.volbac"][data-delta="1"]').click();

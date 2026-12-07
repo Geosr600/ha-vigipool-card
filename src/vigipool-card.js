@@ -8,7 +8,7 @@
  * heat pump, light) are picked in the editor.
  */
 
-const VERSION = "0.12.1";
+const VERSION = "0.12.2";
 const DOMAIN = "vigipool_local";
 
 /* ------------------------------------------------------------------ */
@@ -740,7 +740,7 @@ class VigipoolCard extends HTMLElement {
           d.ph_setpoint ? this._stepper(d.ph_setpoint, "Consigne pH", "", 2, 0.05) : "",
           d.orp_setpoint ? this._stepper(d.orp_setpoint, "Consigne redox", "mV", 0, 10) : "",
           this._stepper(d.vol_max_24h, "Dose max par jour", "L", 1, 0.1),
-          this._stepper(d.vol_bac, "Contenance du bidon", "L", 0, 1, 20),
+          this._stepper(d.vol_bac, "Volume du bidon (neuf)", "L", 1, 0.5, 20),
           d.ph_setpoint ? this._ageSetting(d.probe_date, "Sonde pH en service depuis") : "",
         ]) : ""}
         <div class="two">
@@ -749,12 +749,12 @@ class VigipoolCard extends HTMLElement {
             <div class="bar"><div class="fill ${maxReached ? "bad" : "accent"}" style="width:${dosePct}%"></div></div>
           </div>` : ""}
           ${d.tank_remaining ? `<div>
-            <div class="bar-label"><span>Bidon ${product}</span><b>${tankPct === null ? (d.vol_bac ? "à régler" : "—") : `${this._fmt(left, 1)} / ${this._fmt(cap, 0)} L`}</b></div>
+            <div class="bar-label"><span>Bidon ${product}</span><b>${tankPct === null ? (left !== null ? this._fmt(left, 1) + " L" : d.vol_bac ? "à régler" : "—") : `${this._fmt(left, 1)} / ${this._fmt(cap, cap % 1 ? 1 : 0)} L`}</b></div>
             <div class="bar"><div class="fill ${tankPct !== null && tankPct < 20 ? "bad" : "amber"}" style="width:${tankPct ?? 0}%"></div></div>
           </div>` : ""}
         </div>
         ${d.tank_refilled || d.vol_bac ? `<div class="row gap top">
-          <div class="small grow">${tankPct === null && d.vol_bac ? "Réglez la contenance du bidon (⚙) pour suivre le niveau" : days ? `Environ ${esc(days)} jours restants au rythme actuel` : "&nbsp;"}</div>
+          <div class="small grow">${tankPct === null && d.vol_bac ? "Réglez le volume du bidon (⚙), puis « Bidon remplacé »" : days ? `Environ ${esc(days)} jours restants au rythme actuel` : "&nbsp;"}</div>
           ${d.tank_refilled ? `<button class="btn sm" data-press="${esc(d.tank_refilled)}">Bidon remplacé</button>` : ""}
         </div>` : ""}
       </div>`;
