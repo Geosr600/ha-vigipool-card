@@ -253,7 +253,7 @@ test("⚙ buttons open the settings of the electrolyser and the pH regulation", 
   assert.match(text(), /Volume du bidon \(neuf\) − à régler \+/);
   root.querySelector('[data-num="number.ph_sp"][data-delta="0.05"]').click();
   root.querySelector('[data-num="number.volmax"][data-delta="-0.1"]').click();
-  root.querySelector('[data-num="number.volbac"][data-delta="1"]').click();
+  root.querySelector('[data-num="number.volbac"][data-delta="0.5"]').click();
 
   assert.deepEqual(hass.calls, [
     ["number", "set_value", { entity_id: "number.temp_min", value: 15.5 }],
