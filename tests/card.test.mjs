@@ -688,3 +688,22 @@ test("0.10.0: Tild VP light with effects and stepped brightness keeps the intens
   q('[data-effect="light.tild"][data-option="Rouge"]').click();
   assert.deepEqual(hass.calls, [["light", "turn_on", { entity_id: "light.tild", effect: "Rouge" }]]);
 });
+
+test("0.11.0: Tild VP pump tile shows the real pump state and toggles the continuous run", () => {
+  const w = setup();
+  const hass = makeHass();
+  addModule(hass, "t1", "Tild VP", "Tild VP", [
+    ["switch.tild_continu", "filtration", S("off", { friendly_name: "Tild VP Marche continue" })],
+    ["binary_sensor.tild_running", "filtration_running", S("on", { friendly_name: "Tild VP Filtration en marche" })],
+    ["number.tild_timer", "light_timer_minutes", S(90, { unit_of_measurement: "min" })],
+  ]);
+  const card = mount(w, { title: "Piscine", pump: "switch.tild_continu", light_timer: "number.tild_timer" }, hass);
+  const q = (sel) => card.shadowRoot.querySelector(sel);
+  const sw = q('[data-toggle="switch.tild_continu"]');
+  assert.equal(sw.getAttribute("aria-checked"), "false");
+  const text = card.shadowRoot.textContent.replace(/\s+/g, " ");
+  assert.ok(text.includes("En marche"), text);
+  assert.ok(text.includes("filtration en marche"));
+  sw.click();
+  assert.deepEqual(hass.calls[0], ["homeassistant", "turn_on", { entity_id: "switch.tild_continu" }]);
+});

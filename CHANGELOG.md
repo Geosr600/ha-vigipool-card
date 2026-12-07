@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.0
+Pour Vigipool Local 0.12.0.
+- Pompe du Tild VP : la tuile affiche l'état réel de la pompe (« En marche » / « Arrêtée », y compris sur programme) et l'interrupteur pilote la **marche continue**.
+- Minuterie d'éclairage du Tild VP : les boutons Off / 1 h / 2 h / 4 h et « s'éteint dans … » apparaissent, comme pour le VigiBrio.
+
 ## 0.10.0
 - Éclairage Tild VP : compatible avec Vigipool Local 0.10.0, où l'éclairage devient une lumière Home Assistant complète (effets et luminosité). La carte garde les 4 boutons d'intensité plutôt qu'un curseur, et la liste des couleurs pilote la lumière directement.
 

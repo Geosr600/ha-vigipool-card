@@ -8,7 +8,7 @@
  * heat pump, light) are picked in the editor.
  */
 
-const VERSION = "0.10.0";
+const VERSION = "0.11.0";
 const DOMAIN = "vigipool_local";
 
 /* ------------------------------------------------------------------ */
@@ -29,14 +29,14 @@ const ROLES = {
   rssi: [["Phileo VP", "rssi"], ["Tild VP", "rssi"], ["Ofix VP", "rssi"], ["Zelia VP", "rssi"], ["Antea OX", "rssi"], ["Antea M", "rssi"]],
   pump: [["Tild VP", "filtration"]],
   pump_mode: [["Antea VS", "filt_mode"], ["Antea M", "filt_mode"]],
-  pump_state: [["Antea M", "filt_state"]],
+  pump_state: [["Antea M", "filt_state"], ["Tild VP", "filtration_running"]],
   light: [["VigiBrio", "light"], ["Tild VP", "light"]],
   light_mode: [["Antea M", "light_mode"]],
   light_state: [["Antea M", "light_state"]],
   light_code: [["Tild VP", "light_code"], ["Antea M", "light_code"]],
   light_level: [["Tild VP", "light_bright"], ["Antea M", "light_bright"]],
   light_speed: [["Tild VP", "light_speed"], ["Antea M", "light_speed"]],
-  light_timer: [["VigiBrio", "light_timer"]],
+  light_timer: [["VigiBrio", "light_timer"], ["Tild VP", "light_timer_minutes"]],
   filt_sched: [["Tild VP", "filt_sched"]],
   aux_sched: [["Tild VP", "aux_sched"]],
 };
@@ -504,7 +504,7 @@ class VigipoolCard extends HTMLElement {
     else pill = `<div class="pill">En attente des mesures</div>`;
 
     const status = v.offline ? "Centrale injoignable"
-      : v.pump || v.pumpState ? (this._on(v.pump || v.pumpState) ? "Centrale en ligne · filtration en marche" : "Centrale en ligne · filtration arrêtée")
+      : v.pump || v.pumpState ? (this._on(v.pumpState || v.pump) ? "Centrale en ligne · filtration en marche" : "Centrale en ligne · filtration arrêtée")
       : "Centrale en ligne";
 
     return `
@@ -764,7 +764,11 @@ class VigipoolCard extends HTMLElement {
     if (!v.pump && !v.pumpMode && !v.heat) return "";
     const tiles = [];
     if (v.pump || v.pumpMode) {
-      const on = v.pump ? this._on(v.pump) : v.pumpState ? this._on(v.pumpState) : true;
+      // Real pump state when known (Tild VP: "Filtration en marche"); the
+      // switch drives the pump entity (Tild VP: continuous run).
+      const on = v.pumpState ? this._on(v.pumpState) : v.pump ? this._on(v.pump) : true;
+      const forced = v.pump ? this._on(v.pump) : false;
+      const continuous = !!v.pump && !!v.pumpState && /marche continue/i.test(this._st(v.pump)?.attributes.friendly_name || "");
       const ps = this._st(v.pumpMode);
       let options = [], current = null, kind = null;
       if (ps) {
@@ -772,12 +776,13 @@ class VigipoolCard extends HTMLElement {
         if (dom === "fan") { options = ps.attributes.preset_modes || []; current = ps.attributes.preset_mode; kind = "fan"; }
         else { options = ps.attributes.options || []; current = ps.state; kind = "select"; }
       }
-      const name = v.pump ? (this._st(v.pump)?.attributes.friendly_name || "Pompe") : v.pumpState && !on ? "Filtration arrêtée" : "Filtration";
+      const name = continuous ? (on ? "En marche" : "Arrêtée") + (forced ? " · marche continue" : "")
+        : v.pump ? (this._st(v.pump)?.attributes.friendly_name || "Pompe") : v.pumpState && !on ? "Filtration arrêtée" : "Filtration";
       tiles.push(`
         <div class="eq">
           <div class="row"><div class="eq-title">${icon("fan", 18, "var(--vp-accent)")}Pompe</div>
-            ${v.pump ? `<button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on}" aria-label="Pompe de filtration" data-toggle="${esc(v.pump)}"><span></span></button>` : ""}</div>
-          <div class="small">${esc(name)}${current ? " · " + esc(current) : on || !v.pump ? "" : " · arrêtée"}</div>
+            ${v.pump ? `<button class="switch ${forced ? "on" : ""}" role="switch" aria-checked="${forced}" aria-label="${continuous ? "Marche continue de la filtration" : "Pompe de filtration"}" title="${continuous ? "Marche continue" : ""}" data-toggle="${esc(v.pump)}"><span></span></button>` : ""}</div>
+          <div class="small">${esc(name)}${current ? " · " + esc(current) : on || !v.pump || continuous ? "" : " · arrêtée"}</div>
           ${options.length ? `<div class="chips" style="grid-template-columns:repeat(${Math.min(options.length, 3)},minmax(0,1fr))">${options.map((o) =>
             `<button class="chip ${o === current && on ? "on" : ""}" aria-pressed="${o === current}" data-${kind === "fan" ? "preset" : "select"}="${esc(v.pumpMode)}" data-option="${esc(o)}">${esc(o)}</button>`).join("")}</div>` : ""}
         </div>`);
