@@ -696,6 +696,7 @@ test("0.11.0: Tild VP pump tile shows the real pump state and toggles the contin
     ["switch.tild_continu", "filtration", S("off", { friendly_name: "Tild VP Marche continue" })],
     ["binary_sensor.tild_running", "filtration_running", S("on", { friendly_name: "Tild VP Filtration en marche" })],
     ["number.tild_timer", "light_timer_minutes", S(90, { unit_of_measurement: "min" })],
+    ["light.tild", "light", S("on", { supported_color_modes: ["onoff"], friendly_name: "Tild VP Éclairage" })],
   ]);
   const card = mount(w, { title: "Piscine", pump: "switch.tild_continu", light_timer: "number.tild_timer" }, hass);
   const q = (sel) => card.shadowRoot.querySelector(sel);
@@ -706,4 +707,12 @@ test("0.11.0: Tild VP pump tile shows the real pump state and toggles the contin
   assert.ok(text.includes("filtration en marche"));
   sw.click();
   assert.deepEqual(hass.calls[0], ["homeassistant", "turn_on", { entity_id: "switch.tild_continu" }]);
+  // 0.12.0: − / + by quarter hours, from the 90 min left
+  assert.ok(text.includes("1 h 30"));
+  q('[data-number="number.tild_timer"][aria-label$="de plus"]').click();
+  q('[data-number="number.tild_timer"][aria-label$="de moins"]').click();
+  assert.deepEqual(hass.calls.slice(1), [
+    ["number", "set_value", { entity_id: "number.tild_timer", value: 105 }],
+    ["number", "set_value", { entity_id: "number.tild_timer", value: 75 }],
+  ]);
 });

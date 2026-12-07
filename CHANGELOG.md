@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.12.0
+- Minuterie d'éclairage : boutons − / + par quarts d'heure sous les raccourcis Off / 1 h / 2 h / 4 h, pour choisir 1 h 15, 1 h 30… La durée restante s'affiche entre les deux.
+
 ## 0.11.0
 Pour Vigipool Local 0.12.0.
 - Pompe du Tild VP : la tuile affiche l'état réel de la pompe (« En marche » / « Arrêtée », y compris sur programme) et l'interrupteur pilote la **marche continue**.

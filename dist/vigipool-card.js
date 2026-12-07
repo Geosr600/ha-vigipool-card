@@ -8,7 +8,7 @@
  * heat pump, light) are picked in the editor.
  */
 
-const VERSION = "0.11.0";
+const VERSION = "0.12.0";
 const DOMAIN = "vigipool_local";
 
 /* ------------------------------------------------------------------ */
@@ -840,6 +840,11 @@ class VigipoolCard extends HTMLElement {
     const isSequence = !!effect && /^s[ée]quence/i.test(effect);
     const timer = this._num(v.lightTimer);
     const TIMERS = [0, 60, 120, 240];
+    // − / + by quarter hours (1 h 15, 1 h 30...), from the time left.
+    const tCur = timer || 0;
+    const tMax = Number(this._st(v.lightTimer)?.attributes.max ?? 1440);
+    const tLess = Math.max(0, Math.ceil(tCur / 15) * 15 - 15), tMore = Math.min(tMax, Math.floor(tCur / 15) * 15 + 15);
+    const hm = (m) => m ? `${m >= 60 ? Math.floor(m / 60) + " h" : ""}${m % 60 ? (m >= 60 ? " " : "") + String(m % 60).padStart(m >= 60 ? 2 : 1, "0") + (m >= 60 ? "" : " min") : ""}` : "Off";
     const label = (on ? `Allumé${effect ? " · " + short(effect) : ""}${dimmable ? " · " + bright + " %" : level ? " · " + level : ""}${timer ? ` · s'éteint dans ${this._fmt(timer / 60, timer % 60 ? 1 : 0)} h` : ""}` : "Éteint")
       + (!v.light && mode ? ` · mode ${mode}` : "");
     const choice = (eid, stObj, cols) => {
@@ -872,7 +877,12 @@ class VigipoolCard extends HTMLElement {
         ${!dimmable && levelSt ? `<div class="row gap top"><span class="small lbl">Intensité</span><div class="grow">${choice(v.lightLevel, levelSt)}</div></div>` : ""}
         ${speedSt && isSequence ? `<div class="row gap top"><span class="small lbl">Vitesse</span><div class="grow">${choice(v.lightSpeed, speedSt)}</div></div>` : ""}
         ${v.lightTimer ? `<div class="row gap top"><span class="small lbl">Minuterie</span>${TIMERS.map((t) =>
-          `<button class="chip ${timer === t || (!timer && t === 0) ? "on" : ""}" data-number="${esc(v.lightTimer)}" data-value="${t}">${t ? t / 60 + " h" : "Off"}</button>`).join("")}</div>` : ""}
+          `<button class="chip ${timer === t || (!timer && t === 0) ? "on" : ""}" data-number="${esc(v.lightTimer)}" data-value="${t}">${t ? t / 60 + " h" : "Off"}</button>`).join("")}</div>
+        <div class="row gap top"><span class="small lbl"></span>
+          <button class="step" aria-label="Minuterie : 15 minutes de moins" data-number="${esc(v.lightTimer)}" data-value="${tLess}" ${tCur <= 0 ? "disabled" : ""}>−</button>
+          <b class="grow timer-val">${hm(tCur)}</b>
+          <button class="step" aria-label="Minuterie : 15 minutes de plus" data-number="${esc(v.lightTimer)}" data-value="${tMore}" ${tCur >= tMax ? "disabled" : ""}>+</button>
+        </div>` : ""}
       </div>`;
   }
 
@@ -1141,6 +1151,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--vp-accent);outl
 .swatch{width:12px;height:12px;border-radius:50%;display:inline-block;flex-shrink:0;border:1px solid var(--vp-line)}
 .scenes{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .swatch.big{width:18px;height:18px}
+.timer-val{text-align:center;font-size:14px}
 .scene-select{flex:1;min-width:0;min-height:40px;padding:0 10px;border-radius:10px;border:1px solid var(--vp-line);background:var(--card-background-color,#fff);color:inherit;font:inherit;font-size:13.5px}
 .stepper{margin-top:10px}.stepper.dim{opacity:.45}
 .step{width:40px;height:40px;border-radius:10px;border:1px solid var(--vp-line);font-size:18px;text-align:center}
