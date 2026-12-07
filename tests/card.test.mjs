@@ -127,7 +127,10 @@ test("controls call the right services", () => {
   q('[data-select="select.aquagem_speed"][data-option="Boost"]').click();
   q('[data-heat-toggle="climate.pac"]').click();
   q('[data-heat-step="0.5"]').click();
-  q('[data-effect="light.piscine"][data-option="Émeraude"]').click();
+  const scene = q('select[data-scene="light.piscine"]');
+  assert.equal(scene.value, "Lagon");
+  scene.value = "Émeraude";
+  scene.dispatchEvent(new w.Event("change", { bubbles: true }));
   q('[data-number="number.light_timer"][data-value="240"]').click();
   const range = q('input[data-bright="light.piscine"]');
   range.value = "50";
@@ -447,8 +450,11 @@ test("0.6.0: Tild VP colours, level, speed and auxiliary", () => {
     ["switch.tild_aux", "auxiliary", S("off", { friendly_name: "Tild VP Auxiliaire (Traitement)" })],
     ["sensor.tild_aux_state", "aux_state", S("Asservi à la filtration")],
   ]);
-  const card = mount(w, { title: "Piscine" }, hass);
+  const card = mount(w, { title: "Piscine", light_favorites: ["Lagon", "Séquence Arc-en-ciel", "Inconnue"] }, hass);
   const text = card.shadowRoot.textContent.replace(/\s+/g, " ");
+  const favs = [...card.shadowRoot.querySelectorAll('button[data-select="select.tild_code"]')].map((b) => b.dataset.option);
+  assert.deepEqual(favs, ["Lagon", "Séquence Arc-en-ciel"]);
+  assert.equal(card.shadowRoot.querySelectorAll('select[data-scene="select.tild_code"] option[value]:not([value=""])').length, CODES.length);
   for (const s of ["Allumé · Arc-en-ciel · 75 %", "Auxiliaires", "Auxiliaire (Traitement)", "Asservi à la filtration", "Intensité", "Vitesse", "Magique"]) {
     assert.ok(text.includes(s), `missing: ${s}`);
   }

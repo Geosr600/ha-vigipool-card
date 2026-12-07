@@ -58,6 +58,10 @@ heat_pump: climate.pac                 # climate, ou un interrupteur…
 # heat_setpoint: input_number.consigne_pac   # …avec sa consigne
 light: light.projecteur_piscine
 light_timer: number.minuterie_eclairage      # minutes (facultatif)
+light_favorites:    # couleurs affichées en boutons, les autres sont dans la liste
+  - Blanc chaud
+  - Lagon
+  - Séquence Arc-en-ciel
 ph_min: 7.0
 ph_max: 7.4
 ph_margin: 0.2      # largeur de la zone orange

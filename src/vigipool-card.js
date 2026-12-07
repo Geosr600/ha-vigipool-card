@@ -8,7 +8,7 @@
  * heat pump, light) are picked in the editor.
  */
 
-const VERSION = "0.8.0";
+const VERSION = "0.9.0";
 const DOMAIN = "vigipool_local";
 
 /* ------------------------------------------------------------------ */
@@ -118,6 +118,10 @@ const SCENE_COLORS = [
   [/violet|purple|mauve/i, "#A855F7"],
   [/jaune|yellow|orange/i, "#F59E0B"],
 ];
+// Colours and sequences of the Tild VP / Antea M (offered as favourites in the editor).
+const LIGHT_SCENES = ["Blanc chaud", "Blanc froid", "Bleu", "Lagon", "Cyan", "Violet", "Magenta", "Rose", "Rouge", "Orange", "Vert", "Favori",
+  "Séquence Dégradé", "Séquence Arc-en-ciel", "Séquence Parade", "Séquence Techno", "Séquence Horizon", "Séquence Aléatoire", "Séquence Magique"];
+const sceneKey = (name) => String(name).trim().replace(/^s[ée]quence\s+/i, "").toLowerCase();
 const sceneColor = (name) => {
   for (const [re, c] of SCENE_COLORS) if (re.test(name)) { if (c) return c; break; }
   return "conic-gradient(#EF4444,#F59E0B,#22C55E,#3B82F6,#A855F7,#EF4444)";
@@ -182,6 +186,8 @@ class VigipoolCard extends HTMLElement {
             { name: "heat_temperature", selector: ent("sensor") },
             { name: "light", selector: ent("light") },
             { name: "light_timer", selector: ent(["number", "input_number"]) },
+            { name: "light_favorites", selector: { select: { multiple: true, custom_value: true, mode: "dropdown",
+              options: LIGHT_SCENES.map((o) => ({ value: o, label: o.replace(/^s[ée]quence\s+/i, "") })) } } },
           ],
         },
         {
@@ -818,6 +824,9 @@ class VigipoolCard extends HTMLElement {
     const effects = fromCode ? codeSt.attributes.options || [] : (st && st.attributes.effect_list) || [];
     const effect = fromCode ? (UNAVAILABLE.has(codeSt.state) ? null : codeSt.state) : st && st.attributes.effect;
     const short = (fx) => String(fx).replace(/^s[ée]quence\s+/i, "");
+    // Favourites from the editor, in the chosen order, matched to the real option names.
+    const wanted = [].concat(this._config.light_favorites || []).map(sceneKey);
+    const favs = wanted.map((k) => effects.find((fx) => sceneKey(fx) === k)).filter((fx, i, a) => fx && a.indexOf(fx) === i);
     const levelSt = this._st(v.lightLevel);
     const level = levelSt && !UNAVAILABLE.has(levelSt.state) ? levelSt.state : null;
     const speedSt = this._st(v.lightSpeed);
@@ -843,8 +852,16 @@ class VigipoolCard extends HTMLElement {
           <input id="lum" type="range" min="1" max="100" step="1" value="${bright}" data-bright="${esc(v.light)}">
           <b class="val">${on ? bright + " %" : "—"}</b>
         </div>` : ""}
-        ${effects.length ? `<div class="scenes">${effects.slice(0, fromCode ? 24 : 12).map((fx) =>
-          `<button class="chip round ${on && fx === effect ? "on" : ""}" aria-pressed="${fx === effect}" ${fromCode ? `data-select="${esc(v.lightCode)}"` : `data-effect="${esc(v.light)}"`} data-option="${esc(fx)}"><span class="swatch" style="background:${sceneColor(fx)}"></span>${esc(short(fx))}</button>`).join("")}</div>` : ""}
+        ${effects.length ? `<div class="row gap top">
+          <span class="small lbl">Couleur</span>
+          <span class="swatch big" style="background:${on && effect ? sceneColor(effect) : "transparent"}"></span>
+          <select class="scene-select" aria-label="Couleur ou séquence" data-scene="${esc(fromCode ? v.lightCode : v.light)}" data-kind="${fromCode ? "select" : "effect"}" data-value="${on && effect ? esc(effect) : ""}">
+            <option value="" disabled ${on && effect ? "" : "selected"}>Choisir…</option>
+            ${effects.map((fx) => `<option value="${esc(fx)}" ${on && fx === effect ? "selected" : ""}>${esc(fromCode && /^s[ée]quence/i.test(fx) ? "Séquence · " + short(fx) : fx)}</option>`).join("")}
+          </select>
+        </div>` : ""}
+        ${favs.length ? `<div class="scenes">${favs.map((fx) =>
+          `<button class="chip round ${on && fx === effect ? "on" : ""}" aria-pressed="${on && fx === effect}" ${fromCode ? `data-select="${esc(v.lightCode)}"` : `data-effect="${esc(v.light)}"`} data-option="${esc(fx)}"><span class="swatch" style="background:${sceneColor(fx)}"></span>${esc(short(fx))}</button>`).join("")}</div>` : ""}
         ${!dimmable && levelSt ? `<div class="row gap top"><span class="small lbl">Intensité</span><div class="grow">${choice(v.lightLevel, levelSt)}</div></div>` : ""}
         ${speedSt && isSequence ? `<div class="row gap top"><span class="small lbl">Vitesse</span><div class="grow">${choice(v.lightSpeed, speedSt)}</div></div>` : ""}
         ${v.lightTimer ? `<div class="row gap top"><span class="small lbl">Minuterie</span>${TIMERS.map((t) =>
@@ -973,6 +990,9 @@ class VigipoolCard extends HTMLElement {
     const el = ev.target;
     if (el.dataset && el.dataset.sched) {
       this._schedAction(el.dataset, el.value);
+    } else if (el.dataset && el.dataset.scene && el.value) {
+      if (el.dataset.kind === "effect") this._call("light", "turn_on", { entity_id: el.dataset.scene, effect: el.value });
+      else this._call(el.dataset.scene.split(".")[0], "select_option", { entity_id: el.dataset.scene, option: el.value });
     } else if (el.dataset && el.dataset.bright) {
       this._call("light", "turn_on", { entity_id: el.dataset.bright, brightness_pct: Number(el.value) });
     }
@@ -1023,6 +1043,7 @@ const LABELS = {
   heat_temperature: "Température mesurée par la PAC",
   light: "Éclairage de la piscine",
   light_timer: "Minuterie de l'éclairage (minutes)",
+  light_favorites: "Couleurs favorites (boutons sur la carte)",
   ph_min: "pH min", ph_max: "pH max", ph_margin: "Marge orange",
   orp_min: "Redox min", orp_max: "Redox max", orp_margin: "Marge orange",
   temp_min: "Eau min", temp_max: "Eau max", temp_margin: "Marge",
@@ -1036,6 +1057,7 @@ const HELPERS = {
   pump_mode: "Un select, un input_select ou un ventilateur avec préréglages. Ex. : Éco / Normal / Boost.",
   heat_pump: "Un thermostat (climate) ou un simple interrupteur.",
   light_timer: "Facultatif : nombre de minutes avant extinction (VigiBrio : détecté automatiquement).",
+  light_favorites: "Les autres couleurs et séquences restent dans la liste déroulante. Vide = liste seule.",
   ph: "Laisser vide pour la détection automatique (Vigipool Local).",
   gauge_orp: "Automatique : la jauge n'apparaît que si la sonde existe (pas de sonde redox, pas de jauge redox).",
   temp_alert: "Pas d'alerte de température quand l'hivernage est actif.",
@@ -1106,6 +1128,8 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--vp-accent);outl
 .link{all:unset;cursor:pointer}.link:focus-visible{outline:2px solid var(--vp-accent);border-radius:4px}
 .swatch{width:12px;height:12px;border-radius:50%;display:inline-block;flex-shrink:0;border:1px solid var(--vp-line)}
 .scenes{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.swatch.big{width:18px;height:18px}
+.scene-select{flex:1;min-width:0;min-height:40px;padding:0 10px;border-radius:10px;border:1px solid var(--vp-line);background:var(--card-background-color,#fff);color:inherit;font:inherit;font-size:13.5px}
 .stepper{margin-top:10px}.stepper.dim{opacity:.45}
 .step{width:40px;height:40px;border-radius:10px;border:1px solid var(--vp-line);font-size:18px;text-align:center}
 .big2{font-size:22px;font-weight:700}
