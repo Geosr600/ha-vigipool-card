@@ -8,9 +8,9 @@ Carte Home Assistant pour piloter sa piscine **Vigipool** : pH, redox, électrol
 
 ![Aperçu clair et sombre](docs/apercu.png)
 
-Deux présentations au choix : **Classique** (ci-dessus, tout est déplié) et **Réduit** (ci-dessous, plus courte : les réglages s'ouvrent en touchant un bouton).
+Deux présentations au choix : **Classique** (ci-dessus, tout est déplié) et **Réduit** (ci-dessous, plus courte : les réglages s'ouvrent en touchant un bouton). Détails dans [Présentation réduite](#présentation-réduite).
 
-![Présentation réduite](docs/reduit.png)
+![Présentation réduite : repliée, réglages du chauffage ouverts, alerte en cours](docs/reduit.png)
 
 ## Ce qu'elle affiche
 
@@ -40,7 +40,30 @@ Dans l'éditeur, **Présentation → Réduit** (ou `layout: reduced`). Elle repr
   - la **couleur** suit l'état : gris (arrêt), coloré (en marche), contour coloré (en attente), horloge (programmée), rouge (défaut), pointillés (indisponible).
 - **Bidon** de chaque module de dosage en bas de carte ; toucher la ligne ouvre ses réglages.
 
-Ce que vous pouvez ajouter à la main :
+### Réglages
+
+Toucher un bouton rond déplie les réglages de sa fonction, les mêmes que dans la présentation classique. Ici l'électrolyseur, l'éclairage et, en touchant la ligne du bidon, la régulation pH :
+
+![Réglages de l'électrolyseur, de l'éclairage et de la régulation pH](docs/reduit-reglages.png)
+
+### Couleur des boutons et ajouts à la main
+
+| État | Bouton |
+| --- | --- |
+| Arrêt | gris |
+| En marche | couleur de la fonction |
+| En attente (chauffage à la consigne, électrolyseur entre deux cycles) | contour coloré |
+| Programmée (filtration à l'arrêt avec un programme actif) | gris, avec une horloge |
+| Défaut | rouge, avec le signe d'alerte |
+| Indisponible | pointillés |
+
+À gauche, filtration programmée, chauffage en attente, électrolyseur en défaut, éclairage indisponible et bidon bas. À droite, une fonction personnalisée « Robot » avec ses réglages, et deux informations libres en bas de carte (l'icône du robot est un exemple) :
+
+![États des boutons, fonction personnalisée et informations libres](docs/reduit-etats.png)
+
+### Ajouter des éléments à la main
+
+Tout se règle dans l'éditeur, section **Présentation réduite : ajouts à la main**, ou en YAML :
 
 ```yaml
 type: custom:vigipool-card
