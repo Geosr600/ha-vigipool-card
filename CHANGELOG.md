@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.0
+- Présentation « Réduit » : un **bouton rond par module de dosage** (« pH », « Chlore »), à côté de l'électrolyse. Coloré pendant l'injection, contour au repos, rouge en défaut ou dose max atteinte. Le toucher ouvre ses réglages (consigne, dose max, bidon). Pas de marche/arrêt : ces modules régulent seuls.
+- La ligne du **bidon** reste en bas ; la toucher ouvre les mêmes réglages, désormais sous les boutons.
+
 ## 0.17.0
 - Présentation « Réduit » : l'**icône de la filtration tourne** quand la pompe est en marche (immobile si le système demande de réduire les animations).
 - Fonctions personnalisées : option **`toggle: false`** (« état seul ») pour un appareil qui ne se commande pas en marche/arrêt (piloté par son mode, pompe doseuse…). Le bouton garde la couleur de l'état, mais l'appui long ne fait rien et le panneau ne montre que les réglages.

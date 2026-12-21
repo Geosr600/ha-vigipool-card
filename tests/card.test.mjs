@@ -884,8 +884,8 @@ test("0.15.0 reduced: water, gauges with their setpoint, one round button per fu
   assert.equal(gauges[0].querySelector(".r-set").parentNode.querySelectorAll("circle").length, 2, "the measure is the dot");
   assert.match(gauges[0].getAttribute("aria-label"), /pH 7,28, consigne 7,20/);
   const fns = [...root.querySelectorAll(".r-fn")];
-  assert.deepEqual(fns.map((f) => f.querySelector(".r-name").textContent), ["Filtration", "Chauffage", "Électrolyse", "Éclairage"]);
-  assert.deepEqual(fns.map((f) => f.querySelector(".r-sub").textContent), ["Normal", "29,0 °C", "18 g/h", "Lagon"]);
+  assert.deepEqual(fns.map((f) => f.querySelector(".r-name").textContent), ["Filtration", "Chauffage", "Électrolyse", "pH", "Éclairage"]);
+  assert.deepEqual(fns.map((f) => f.querySelector(".r-sub").textContent), ["Normal", "29,0 °C", "18 g/h", "Injection", "Lagon"]);
   assert.ok(fns.every((f) => f.classList.contains("on")));
   assert.match(text(card), /Bidon pH−\s*14,0 \/ 20 L · environ 47 jours/);
   assert.equal(root.querySelector(".footer"), null, "footer only on request");
@@ -1073,7 +1073,7 @@ test("0.15.0 reduced: functions, settings and information added by hand", (t) =>
   assert.equal(robot.querySelector("ha-icon").getAttribute("icon"), "mdi:robot-vacuum");
   assert.equal(robot.style.getPropertyValue("--c"), "#7C5CD6");
   assert.equal(robot.getAttribute("data-hold-toggle"), "switch.robot");
-  assert.equal(root.querySelectorAll(".r-fn").length, 5);
+  assert.equal(root.querySelectorAll(".r-fn").length, 6);
 
   robot.click();
   const panel = root.querySelector(".r-panel");
@@ -1163,4 +1163,18 @@ test("0.17.0 reduced: the filtration icon spins while the pump runs; a function 
   assert.equal(panel.querySelector('[data-toggle="input_boolean.dosing"]'), null);
   card.hass = { ...hass, states: { ...hass.states, "switch.pump": st("off", { friendly_name: "Pompe" }) } };
   assert.ok(!filt().classList.contains("spin"));
+});
+
+test("0.18.0 reduced: a round button per dosing module, without on/off", (t) => {
+  const { card, hass } = mountReduced(t, REDUCED, { "binary_sensor.maxdose": st("off"), "binary_sensor.phileo_fault": st("off") });
+  const root = card.shadowRoot;
+  const btn = () => root.querySelector('.r-fn[data-panel="dose_Phileo VP"]');
+  assert.equal(btn().querySelector(".r-name").textContent, "pH");
+  assert.equal(btn().getAttribute("data-hold-toggle"), null);
+  btn().click();
+  assert.equal(root.querySelectorAll(".r-panel").length, 1);
+  assert.match(root.querySelector(".r-panel").textContent, /Régulation pH/);
+  card.hass = { ...hass, states: { ...hass.states, "binary_sensor.maxdose": st("on") } };
+  assert.ok(btn().classList.contains("fault"));
+  assert.equal(btn().querySelector(".r-sub").textContent, "Dose max");
 });

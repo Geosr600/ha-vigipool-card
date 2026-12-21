@@ -8,7 +8,7 @@
  * heat pump, light) are picked in the editor.
  */
 
-const VERSION = "0.17.0";
+const VERSION = "0.18.0";
 const DOMAIN = "vigipool_local";
 
 /* ------------------------------------------------------------------ */
@@ -68,7 +68,7 @@ const MODULE_ORDER = ["Phileo VP", "Daisy pH", "Oxeo VP", "Daisy OX", "Lynx VP"]
 // Functions of the "reduced" layout that take extra settings (options settings_<key>).
 const EXTRA_SETTINGS = ["filtration", "heating", "electrolysis", "light"];
 // Colours of the round buttons of the "reduced" layout.
-const FN_COLORS = { filtration: "#1D8FD1", heating: "#E8590C", electrolysis: "#12805C", light: "#C98A00", aux: "#7C5CD6", custom: "#1D8FD1" };
+const FN_COLORS = { filtration: "#1D8FD1", heating: "#E8590C", electrolysis: "#12805C", light: "#C98A00", ph: "#B4418E", chlorine: "#4F62C0", aux: "#7C5CD6", custom: "#1D8FD1" };
 const HOLD_MS = 550; // long press on a round button
 
 // `hub`: config entry id of one centrale (bridge). Empty = every centrale.
@@ -141,6 +141,7 @@ const UNAVAILABLE = new Set(["unavailable", "unknown", "none", ""]);
 const ICONS = {
   pool: '<path d="M8 4v8M14 4v8M8 6.5h6M8 9.5h6"/><path d="M3 15c1.5-1.2 3-1.2 4.5 0s3 1.2 4.5 0 3-1.2 4.5 0 3 1.2 4.5 0"/><path d="M3 19c1.5-1.2 3-1.2 4.5 0s3 1.2 4.5 0 3-1.2 4.5 0 3 1.2 4.5 0"/>',
   alert: '<path d="M12 8v5M12 17h.01"/><path d="M10.3 3.9 2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
+  drop: '<path d="M12 3s6.5 6.6 6.5 11.2a6.5 6.5 0 0 1-13 0C5.5 9.6 12 3 12 3z"/><path d="M9 14.5a3 3 0 0 0 2.5 2.9"/>',
   bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>',
   fan: '<circle cx="12" cy="12" r="3"/><path d="M12 9c0-4 2-6 5-6M15 12c4 0 6 2 6 5M12 15c0 4-2 6-5 6M9 12c-4 0-6-2-6-5"/>',
   heat: '<path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/>',
@@ -1337,6 +1338,23 @@ class VigipoolCard extends HTMLElement {
         panel: () => `${this._electrolyser(e)}${this._extraRows(v.extra.electrolysis)}`,
       });
     }
+    // Dosing modules regulate on their own: the button gives the state and opens
+    // the settings, there is nothing to switch.
+    for (const d of v.dosing) {
+      const ph = d.title === "Régulation pH";
+      const injecting = this._on(d.inject_on);
+      const full = this._on(d.max_dose_reached);
+      const bad = full || fault(d.model);
+      const gone = down(d.inject_on || d.vol_24h || d.tank_remaining);
+      fns.push({
+        id: `dose_${d.model}`, name: ph ? "pH" : d.title === "Chlore liquide" ? "Chlore" : "Injection",
+        icon: icon("drop", 26), color: ph ? FN_COLORS.ph : FN_COLORS.chlorine,
+        state: gone ? "unavail" : bad ? "fault" : injecting ? "on" : "idle",
+        sub: gone ? "Indisponible" : full ? "Dose max" : bad ? "Défaut" : injecting ? "Injection" : "Au repos",
+        hold: "",
+        panel: () => this._dosingHtml(d),
+      });
+    }
     if (v.light || v.lightMode || v.lightCode) {
       const on = this._lightOn(v);
       const st = this._st(v.light);
@@ -1448,16 +1466,12 @@ class VigipoolCard extends HTMLElement {
         left = `Bidon ${t.product}`;
         right = `${this._fmt(t.left, 1)}${t.pct === null ? "" : " / " + this._fmt(t.cap, t.cap % 1 ? 1 : 0)} L${t.days !== null ? ` · environ ${this._fmt(t.days, 0)} jours` : ""}`;
         pct = t.pct; cls = low ? "bad" : "amber";
-      } else {
-        left = d.title;
-        right = d.inject_on ? (this._on(d.inject_on) ? "Injection en cours" : "Au repos") : d.model;
-        pct = null; cls = "";
-      }
+      } else continue; // no tank level: the round button says it all
       const sel = this._panel === id;
       lines.push(`<button class="r-line${full || low ? " alert" : ""}" data-panel="${esc(id)}" aria-expanded="${sel}">
           <span class="r-lrow"><b>${esc(left)}</b><span>${esc(right)}</span></span>
           ${pct === null ? "" : `<span class="bar"><span class="fill ${cls}" style="width:${pct}%"></span></span>`}
-        </button>${sel ? `<div class="r-panel in">${this._dosingHtml(d)}</div>` : ""}`);
+        </button>`);
     }
     for (const i of v.infos) {
       const pct = this._infoPct(i);

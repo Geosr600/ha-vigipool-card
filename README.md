@@ -38,11 +38,11 @@ Dans l'éditeur, **Présentation → Réduit** (ou `layout: reduced`). Elle repr
   - **toucher** ouvre ses réglages (ceux de la présentation classique), un seul panneau à la fois ;
   - **appui long** : marche / arrêt, sans ouvrir les réglages ;
   - la **couleur** suit l'état : gris (arrêt), coloré (en marche), contour coloré (en attente), horloge (programmée), rouge (défaut), pointillés (indisponible).
-- **Bidon** de chaque module de dosage en bas de carte ; toucher la ligne ouvre ses réglages.
+- **Dosage** : un bouton rond par module (« pH », « Chlore »), qui donne l'état de l'injection et ouvre les réglages. Son **bidon** est en bas de carte.
 
 ### Réglages
 
-Toucher un bouton rond déplie les réglages de sa fonction, les mêmes que dans la présentation classique. Ici l'électrolyseur, l'éclairage et, en touchant la ligne du bidon, la régulation pH :
+Toucher un bouton rond déplie les réglages de sa fonction, les mêmes que dans la présentation classique. Ici l'électrolyseur, l'éclairage et, la régulation pH :
 
 ![Réglages de l'électrolyseur, de l'éclairage et de la régulation pH](docs/reduit-reglages.png)
 
