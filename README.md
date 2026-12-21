@@ -42,7 +42,7 @@ Dans l'éditeur, **Présentation → Réduit** (ou `layout: reduced`). Elle repr
 
 ### Réglages
 
-Toucher un bouton rond déplie les réglages de sa fonction, les mêmes que dans la présentation classique. Ici l'électrolyseur, l'éclairage et, la régulation pH :
+Toucher un bouton rond déplie les réglages de sa fonction, Ici l'électrolyseur, l'éclairage et, la régulation pH :
 
 ![Réglages de l'électrolyseur, de l'éclairage et de la régulation pH](docs/reduit-reglages.png)
 

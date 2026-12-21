@@ -8,7 +8,7 @@
  * heat pump, light) are picked in the editor.
  */
 
-const VERSION = "0.18.0";
+const VERSION = "0.19.0";
 const DOMAIN = "vigipool_local";
 
 /* ------------------------------------------------------------------ */
@@ -1009,7 +1009,7 @@ class VigipoolCard extends HTMLElement {
     return v.light ? this._on(v.light) : v.lightState ? this._on(v.lightState) : !!mode && !/^off$/i.test(mode);
   }
 
-  _lightHtml(v) {
+  _lightHtml(v, head) {
     const st = this._st(v.light);
     const modeSt = this._st(v.lightMode);
     const modes = (modeSt && modeSt.attributes.options) || [];
@@ -1049,10 +1049,10 @@ class VigipoolCard extends HTMLElement {
     };
     return `
       <div class="section">
-        <div class="row">
+        ${head ? head(label) : `<div class="row">
           <div><div class="h">Éclairage</div><div class="small">${esc(label)}</div></div>
           ${v.light ? `<button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on}" aria-label="Éclairage de la piscine" data-toggle="${esc(v.light)}"><span></span></button>` : ""}
-        </div>
+        </div>`}
         ${!v.light && modes.length ? choice(v.lightMode, modeSt, Math.min(modes.length, 4)) : ""}
         ${dimmable ? `<div class="row gap top">
           <label class="small lbl" for="lum">Luminosité</label>
@@ -1292,6 +1292,134 @@ class VigipoolCard extends HTMLElement {
     return list && list.length ? `<div class="config-grid r-extra">${list.map((e) => this._entityRow(e)).join("")}</div>` : "";
   }
 
+  /* ---- settings panels of the reduced layout: all built from the same pieces ---- */
+
+  _pSwitch(on, label, attrs) {
+    return `<button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${!!on}" aria-label="${esc(label)}" ${attrs}><span></span></button>`;
+  }
+
+  // Header: icon, name, state, then the switch or the main value.
+  _pHead(ic, title, sub, right) {
+    return `<div class="p-head"><span class="p-ic">${ic}</span>
+        <div class="grow"><div class="h">${esc(title)}</div>${sub ? `<div class="small">${esc(sub)}</div>` : ""}</div>${right || ""}</div>`;
+  }
+
+  _pValue(eid, value, unit) {
+    return `<button class="kpi" data-more="${esc(eid)}">${esc(value)}${unit ? `<span class="unit"> ${esc(unit)}</span>` : ""}</button>`;
+  }
+
+  // One choice among a few modes.
+  _pModes(label, options, current, attr, eid) {
+    if (!options.length) return "";
+    return `<div class="chips" role="group" aria-label="${esc(label)}" style="grid-template-columns:repeat(${options.length <= 4 ? options.length : 3},minmax(0,1fr))">${options.map((o) =>
+      `<button class="chip ${o === current ? "on" : ""}" aria-pressed="${o === current}" data-${attr}="${esc(eid)}" data-option="${esc(o)}">${esc(o)}</button>`).join("")}</div>`;
+  }
+
+  _pRow(label, control) {
+    return `<div class="setting wide"><div class="row"><span class="small">${label}</span>${control}</div></div>`;
+  }
+
+  _pBar(label, value, pct, cls) {
+    return `<div class="bar-label"><span>${esc(label)}</span><b>${esc(value)}</b></div><div class="bar"><div class="fill ${cls}" style="width:${pct}%"></div></div>`;
+  }
+
+  // Less used settings, folded.
+  _pMore(id, label, content) {
+    if (!content) return "";
+    const open = this._open.has(id);
+    return `<button class="p-more" data-config="${esc(id)}" aria-expanded="${open}"><span>${esc(label)}</span><span class="p-chev${open ? " open" : ""}" aria-hidden="true"></span></button>${open ? content : ""}`;
+  }
+
+  _pSched(eid, id, label, filtration) {
+    return this._schedule(eid) ? this._pMore(id, label, this._schedPanel(eid, label, filtration)) : "";
+  }
+
+  _pumpPanel(v, ic) {
+    const { on, forced, continuous, options, current, kind } = this._pumpInfo(v);
+    const sub = `${on ? "En marche" : "Arrêtée"}${continuous && forced ? " · marche continue" : ""}${current ? ` · ${current}` : ""}`;
+    const label = continuous ? "Marche continue de la filtration" : "Pompe de filtration";
+    return `${this._pHead(ic, "Filtration", sub, v.pump ? this._pSwitch(forced, label, `data-toggle="${esc(v.pump)}"`) : "")}
+      ${this._pModes("Vitesse de la pompe", options, current, kind === "fan" ? "preset" : "select", v.pumpMode)}
+      ${this._extraRows(v.extra.filtration)}
+      ${this._pSched(v.filtSched, "sched_filt", "Programmes de filtration", true)}`;
+  }
+
+  _heatPanel(v, ic) {
+    const { on, target, water, active, canSet } = this._heatInfo(v);
+    const sub = !on ? "Arrêté" : `${active ? "En chauffe" : "Consigne atteinte"}${water !== null && Number.isFinite(water) ? ` · eau ${this._fmt(water, 1)} °C` : ""}`;
+    const step = (delta, sign, label) => `<button class="step" aria-label="${label} la consigne" data-heat-step="${delta}" ${on ? "" : "disabled"}>${sign}</button>`;
+    return `${this._pHead(ic, "Chauffage", sub, this._pSwitch(on, "Pompe à chaleur", `data-heat-toggle="${esc(v.heat)}"`))}
+      <div class="config-grid">${canSet ? `<div class="setting"><span class="small setting-label">Consigne</span><div class="row">${step(-0.5, "−", "Baisser")}
+        <span class="big2">${target === null || !Number.isFinite(target) ? "—" : this._fmt(target, 1)}<span class="unit"> °C</span></span>${step(0.5, "+", "Monter")}</div></div>` : ""}</div>
+      ${this._extraRows(v.extra.heating)}`;
+  }
+
+  _elyPanel(v, ic) {
+    const e = v.ely;
+    const prod = this._num(e.prod_chlore);
+    const state = this._st(e.prod_state);
+    const mode = this._st(e.mode_ely);
+    const choc = this._on(e.mode_choc);
+    const done = this._num(e.duration_done), target = this._num(e.duration_target);
+    const hm = (min) => (min === null ? "—" : `${Math.floor(min / 60)} h ${String(Math.round(min % 60)).padStart(2, "0")}`);
+    const kind = this._modeKind(mode && mode.state);
+    const volt = this._num(e.voltage), amp = this._num(e.current), hours = this._num(e.choc_duration);
+    const cell = [volt === null ? "" : `${this._fmt(volt, 0)} V`, amp === null ? "" : `${this._fmt(amp, 1)} A`].filter(Boolean).join(" · ");
+    const sub = choc ? "Chloration choc" : state && !UNAVAILABLE.has(state.state) ? state.state : "—";
+    return `${this._pHead(ic, "Électrolyse", sub, e.prod_chlore ? this._pValue(e.prod_chlore, prod === null ? "—" : this._fmt(prod, 0), "g/h") : "")}
+      ${this._pModes("Mode d'électrolyse", (mode && mode.attributes.options) || [], mode && mode.state, "select", e.mode_ely)}
+      ${e.duration_done && (kind === "time" || choc) ? this._pBar("Production du jour", `${hm(done)} / ${hm(target)}`, done !== null && target ? Math.min(100, (done / target) * 100) : 0, "accent") : ""}
+      <div class="config-grid">
+        ${this._stepper(e.power_ely, "Puissance", "%", 0, 10)}
+        ${e.mode_choc ? this._pRow(`Chloration choc${hours === null ? "" : ` (${this._fmt(hours, 0)} h)`}`, this._pSwitch(choc, "Chloration choc", `data-toggle="${esc(e.mode_choc)}"`)) : ""}
+      </div>
+      ${this._extraRows(v.extra.electrolysis)}
+      ${this._pMore("ely", "Plus de réglages", `<div class="config-grid">${[
+        this._stepper(e.duration_theo, "Durée de production", "h", 0, 1),
+        this._stepper(e.consigne_orp, "Consigne redox (mode Régulé)", "mV", 0, 10),
+        this._stepper(e.choc_duration, "Durée du choc", "h", 0, 1),
+        this._stepper(e.temp_min_off, "Arrêt sous", "°C", 1, 0.5),
+        this._ageSetting(e.orp_probe, "Sonde redox en service depuis"),
+        cell ? this._pRow("Cellule", `<span class="big2">${esc(cell)}</span>`) : "",
+        this._chipsSetting(e.water_hardness, "Dureté de l'eau"),
+      ].join("")}</div>`)}`;
+  }
+
+  _dosePanel(v, d, ic, name, sub) {
+    const ph = !!d.ph_setpoint || d.title === "Régulation pH";
+    const eid = ph ? v.ph : v.orp;
+    const val = this._num(eid);
+    const today = this._num(d.vol_24h), max = this._num(d.vol_max_24h);
+    const { left, cap, pct, product } = this._tank(d);
+    const tank = left === null ? "à régler" : `${this._fmt(left, 1)}${pct === null ? "" : ` / ${this._fmt(cap, cap % 1 ? 1 : 0)}`} L`;
+    const more = [
+      this._stepper(d.vol_max_24h, "Dose max par jour", "L", 1, 0.1),
+      this._stepper(d.vol_bac, "Volume du bidon (neuf)", "L", 1, 0.5, 20),
+      d.ph_setpoint ? this._ageSetting(d.probe_date, "Sonde pH en service depuis") : "",
+    ].join("");
+    return `${this._pHead(ic, name, `${sub} · ${d.model}`, eid && val !== null ? this._pValue(eid, this._fmt(val, ph ? 2 : 0), ph ? "" : "mV") : "")}
+      ${d.vol_24h ? this._pBar("Injecté aujourd'hui", `${this._fmt(today, 2)}${max ? ` / ${this._fmt(max, 2)}` : ""} L`, today !== null && max ? Math.min(100, (today / max) * 100) : 0, this._on(d.max_dose_reached) ? "bad" : "accent") : ""}
+      <div class="config-grid">
+        ${d.ph_setpoint ? this._stepper(d.ph_setpoint, "Consigne pH", "", 2, 0.05) : ""}
+        ${d.orp_setpoint ? this._stepper(d.orp_setpoint, "Consigne redox", "mV", 0, 10) : ""}
+        ${d.tank_refilled ? this._pRow(`Bidon ${esc(product)} · ${esc(tank)}`, `<button class="btn sm" data-press="${esc(d.tank_refilled)}">Bidon remplacé</button>`) : ""}
+      </div>
+      ${this._pMore(`dose_${d.model}`, "Plus de réglages", more && `<div class="config-grid">${more}</div>`)}`;
+  }
+
+  _lightPanel(v, ic) {
+    return `${this._lightHtml(v, (label) => this._pHead(ic, "Éclairage", label,
+      v.light ? this._pSwitch(this._lightOn(v), "Éclairage de la piscine", `data-toggle="${esc(v.light)}"`) : ""))}
+      ${this._extraRows(v.extra.light)}`;
+  }
+
+  _auxPanel(v, aux, ic) {
+    const { st, dom, name, status } = this._auxInfo(aux);
+    return `${this._pHead(ic, name, status || (st ? `Mode ${st.state}` : "—"), dom === "switch" ? this._pSwitch(this._on(aux.ctrl), name, `data-toggle="${esc(aux.ctrl)}"`) : "")}
+      ${dom === "select" ? this._pModes(name, (st && st.attributes.options) || [], st && st.state, "select", aux.ctrl) : ""}
+      ${this._pSched(v.auxSched, "sched_aux", "Programmes de l'auxiliaire", false)}`;
+  }
+
   // The round buttons: the functions of the pool, each with its state
   // (off, on, idle, sched, fault, unavail), what a long press toggles and the
   // content of its settings panel.
@@ -1308,10 +1436,7 @@ class VigipoolCard extends HTMLElement {
         id: "filtration", name: "Filtration", icon: icon("fan", 26), color: FN_COLORS.filtration, state, spin: p.on,
         sub: p.on ? p.current || "En marche" : planned ? "Programmée" : "Arrêtée",
         hold: v.pump ? `data-hold-toggle="${esc(v.pump)}"` : "",
-        panel: () => `${this._pumpTile(v)}
-          ${this._schedule(v.filtSched) ? `<div class="row top"><span class="small">Programmes de filtration</span>${this._gear("sched_filt", "Programmes de filtration")}</div>
-          ${this._open.has("sched_filt") ? this._schedPanel(v.filtSched, "Programmes de filtration", true) : ""}` : ""}
-          ${this._extraRows(v.extra.filtration)}`,
+        panel: (ic) => this._pumpPanel(v, ic),
       });
     }
     if (v.heat) {
@@ -1321,7 +1446,7 @@ class VigipoolCard extends HTMLElement {
         state: down(v.heat) ? "unavail" : !h.on ? "off" : h.active ? "on" : "idle",
         sub: !h.on ? "Arrêté" : h.target !== null && Number.isFinite(h.target) ? `${this._fmt(h.target, 1)} °C` : h.active ? "En chauffe" : "En attente",
         hold: `data-hold-heat="${esc(v.heat)}"`,
-        panel: () => `${this._heatTile(v)}${this._extraRows(v.extra.heating)}`,
+        panel: (ic) => this._heatPanel(v, ic),
       });
     }
     if (v.ely) {
@@ -1335,7 +1460,7 @@ class VigipoolCard extends HTMLElement {
         state: down(e.prod_chlore || e.mode_ely) ? "unavail" : fault("Zelia VP") ? "fault" : producing ? "on" : off ? "off" : "idle",
         sub: producing && prod !== null ? `${this._fmt(prod, 0)} g/h` : off ? "Arrêt" : mode && !UNAVAILABLE.has(mode.state) ? mode.state : "En attente",
         hold: "",
-        panel: () => `${this._electrolyser(e)}${this._extraRows(v.extra.electrolysis)}`,
+        panel: (ic) => this._elyPanel(v, ic),
       });
     }
     // Dosing modules regulate on their own: the button gives the state and opens
@@ -1346,13 +1471,14 @@ class VigipoolCard extends HTMLElement {
       const full = this._on(d.max_dose_reached);
       const bad = full || fault(d.model);
       const gone = down(d.inject_on || d.vol_24h || d.tank_remaining);
+      const name = ph ? "pH" : d.title === "Chlore liquide" ? "Chlore" : "Injection";
+      const sub = gone ? "Indisponible" : full ? "Dose max" : bad ? "Défaut" : injecting ? "Injection" : "Au repos";
       fns.push({
-        id: `dose_${d.model}`, name: ph ? "pH" : d.title === "Chlore liquide" ? "Chlore" : "Injection",
+        id: `dose_${d.model}`, name, sub,
         icon: icon("drop", 26), color: ph ? FN_COLORS.ph : FN_COLORS.chlorine,
         state: gone ? "unavail" : bad ? "fault" : injecting ? "on" : "idle",
-        sub: gone ? "Indisponible" : full ? "Dose max" : bad ? "Défaut" : injecting ? "Injection" : "Au repos",
         hold: "",
-        panel: () => this._dosingHtml(d),
+        panel: (ic) => this._dosePanel(v, d, ic, name, sub),
       });
     }
     if (v.light || v.lightMode || v.lightCode) {
@@ -1365,7 +1491,7 @@ class VigipoolCard extends HTMLElement {
         state: down(v.light || v.lightMode || v.lightCode) ? "unavail" : on ? "on" : "off",
         sub: on ? String(effect || "Allumé").replace(/^s[ée]quence\s+/i, "") : "Éteint",
         hold: v.light ? `data-hold-toggle="${esc(v.light)}"` : "",
-        panel: () => `${this._lightHtml(v)}${this._extraRows(v.extra.light)}`,
+        panel: (ic) => this._lightPanel(v, ic),
       });
     }
     v.aux.forEach((aux, i) => {
@@ -1375,9 +1501,7 @@ class VigipoolCard extends HTMLElement {
         state: down(aux.ctrl) ? "unavail" : a.on ? "on" : "off",
         sub: a.status || (a.st ? a.st.state : "—"),
         hold: a.dom === "switch" ? `data-hold-toggle="${esc(aux.ctrl)}"` : "",
-        panel: () => `${this._auxTile(aux)}
-          ${this._schedule(v.auxSched) ? `<div class="row top"><span class="small">Programmes de l'auxiliaire</span>${this._gear("sched_aux", "Programmes de l'auxiliaire")}</div>
-          ${this._open.has("sched_aux") ? this._schedPanel(v.auxSched, "Programmes de l'auxiliaire", false) : ""}` : ""}`,
+        panel: (ic) => this._auxPanel(v, aux, ic),
       });
     });
     for (const f of v.functions) {
@@ -1389,13 +1513,15 @@ class VigipoolCard extends HTMLElement {
       const canToggle = togglable && f.toggle !== false;
       const name = f.name || this._shortName(f.entity, "Fonction");
       const color = Array.isArray(f.color) ? `rgb(${f.color.map(Number).join(",")})` : /^#[0-9a-f]{3,8}$/i.test(String(f.color || "")) ? f.color : FN_COLORS.custom;
+      const sub = !f.entity ? "" : togglable ? (on ? "En marche" : "Arrêté") : this._stateText(f.entity);
+      const heat = dom === "climate" || dom === "water_heater";
       fns.push({
-        id: f.id, name, color,
+        id: f.id, name, color, sub,
         icon: f.icon ? `<ha-icon icon="${esc(f.icon)}"></ha-icon>` : icon("plug", 26),
         state: f.entity && (!st || st.state === "unavailable") ? "unavail" : on ? "on" : "off",
-        sub: !f.entity ? "" : togglable ? (on ? "En marche" : "Arrêté") : this._stateText(f.entity),
         hold: !canToggle ? "" : dom === "climate" || dom === "water_heater" ? `data-hold-heat="${esc(f.entity)}"` : `data-hold-toggle="${esc(f.entity)}"`,
-        panel: () => this._extraRows([f.toggle === false ? null : f.entity, ...f.settings].filter(Boolean)) || `<div class="small">Aucun réglage : ajoutez des entités à cette fonction.</div>`,
+        panel: (ic) => `${this._pHead(ic, name, sub, canToggle ? this._pSwitch(on, name, `data-${heat ? "heat-toggle" : "toggle"}="${esc(f.entity)}"`) : "")}
+          ${this._extraRows(f.settings) || (canToggle ? "" : `<div class="small top">Aucun réglage : ajoutez des entités à cette fonction.</div>`)}`,
       });
     }
     return fns;
@@ -1493,7 +1619,7 @@ class VigipoolCard extends HTMLElement {
       </div>
       ${arcs.length ? `<div class="r-gauges" style="grid-template-columns:repeat(${arcs.length},minmax(0,1fr))">${arcs.join("")}</div>` : ""}
       ${dots.length ? `<div class="r-fns${dots.length >= 5 ? " many" : ""}" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${dots.join("")}</div>` : ""}
-      ${open ? `<div class="r-panel">${open.panel()}</div>` : ""}
+      ${open ? `<div class="r-panel" style="--c:${esc(open.color)}">${open.panel(open.icon)}</div>` : ""}
       ${lines.length ? `<div class="r-lines">${lines.join("")}</div>` : `<div class="r-end"></div>`}
       ${this._config.show_footer === true ? this._footer(v) : ""}
     </div>`;
@@ -1862,12 +1988,37 @@ input[type=range]{flex:1;accent-color:var(--vp-accent);height:28px;min-width:0}
 .r-name{font-size:12.5px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .r-sub{font-size:12px;color:var(--vp-muted);margin-top:-4px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .r-panel{margin:16px 16px 0;padding:14px;border:1px solid var(--vp-line);border-radius:16px}
-.r-panel.in{margin:0}
 .r-panel .section{border-top:0;padding:0}
-.r-panel .eq{border:0;padding:0}
-.r-panel .config{margin-top:10px}
-.r-extra{margin-top:12px}
-.r-extra .setting .row{gap:10px}
+.p-head{display:flex;align-items:center;gap:12px;min-height:40px}
+.p-head .small{margin-top:1px}
+.p-head .kpi{white-space:nowrap}
+.p-ic{width:36px;height:36px;flex-shrink:0;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--c);color:#fff;--mdc-icon-size:20px}
+.p-ic svg{width:20px;height:20px}
+.r-panel .switch.on{background:var(--c)}
+.r-panel .fill.accent{background:var(--c)}
+.r-panel input[type=range]{accent-color:var(--c)}
+.r-panel .chips{gap:4px;margin-top:12px;padding:4px;border-radius:12px;background:var(--vp-soft)}
+.r-panel .chip{min-height:38px;padding:0 4px;border:0;border-radius:9px;font-size:12px}
+.r-panel .chip.on{background:var(--c);color:#fff}
+.r-panel .row>.chip{flex:1;background:var(--vp-soft)}.r-panel .row>.chip.on{background:var(--c)}
+.r-panel .chip.round{padding:0 12px;background:var(--vp-soft)}.r-panel .chip.round.on{background:var(--c)}
+.r-panel .config{margin:0;padding:0;background:none}
+.r-panel .config-title{display:none}
+.r-panel .config-grid{display:block;margin-top:12px}
+.r-panel .config-grid:empty{display:none}
+.r-panel .config-grid+.config-grid{margin-top:0}
+.r-panel .setting{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:40px;padding:8px 0;border:0;border-top:1px solid var(--vp-line);border-radius:0;background:none}
+.r-panel .setting.wide{display:block}
+.r-panel .setting .row{gap:8px;min-height:40px}
+.r-panel .setting .small{font-size:13px;color:var(--primary-text-color)}
+.r-panel .setting-label{margin:0;min-width:0}
+.r-panel .setting>.row{flex-shrink:0}
+.r-panel .setting .big2{font-size:16px;text-align:center;white-space:nowrap}
+.r-panel .setting:not(.wide) .row .big2{min-width:72px}
+.p-more{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;border-top:1px solid var(--vp-line);font-size:13px;font-weight:600;color:var(--vp-muted)}
+.r-panel .p-more+*{margin-top:0}
+.p-chev{width:8px;height:8px;margin-right:6px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg)}
+.p-chev.open{transform:translateY(2px) rotate(225deg)}
 .r-lines{display:grid;gap:8px;padding:16px}
 .r-end{height:16px}
 .r-line{display:block;width:100%;box-sizing:border-box;background:var(--vp-soft);border-radius:14px;padding:12px 14px}

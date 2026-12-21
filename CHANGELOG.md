@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.0
+- Présentation « Réduit » : **tous les panneaux de réglages ont la même présentation**. Même en-tête (icône, nom, état, puis l'interrupteur ou la valeur principale), même barre pour choisir un mode, une ligne par réglage, et la couleur de la fonction partout.
+- Électrolyse et pH : les réglages courants (puissance, choc, consigne pH, bidon remplacé) sont visibles tout de suite, les autres sont sous **« Plus de réglages »** (remplace le bouton ⚙).
+- La présentation Classique ne change pas.
+
 ## 0.18.0
 - Présentation « Réduit » : un **bouton rond par module de dosage** (« pH », « Chlore »), à côté de l'électrolyse. Coloré pendant l'injection, contour au repos, rouge en défaut ou dose max atteinte. Le toucher ouvre ses réglages (consigne, dose max, bidon). Pas de marche/arrêt : ces modules régulent seuls.
 - La ligne du **bidon** reste en bas ; la toucher ouvre les mêmes réglages, désormais sous les boutons.

@@ -905,7 +905,7 @@ test("0.15.0 reduced: touching a button opens its settings, one panel at a time"
   fn("heating").click();
   assert.ok(fn("heating").classList.contains("sel"));
   assert.equal(fn("heating").getAttribute("aria-expanded"), "true");
-  assert.match(root.querySelector(".r-panel").textContent, /Pompe à chaleur/);
+  assert.match(root.querySelector(".r-panel").textContent, /Chauffage.*Consigne/s);
   root.querySelector(".r-panel [data-heat-step='0.5']").click();
   assert.deepEqual(hass.calls.pop(), ["climate", "set_temperature", { entity_id: "climate.pac", temperature: 29.5 }]);
 
@@ -918,7 +918,7 @@ test("0.15.0 reduced: touching a button opens its settings, one panel at a time"
   assert.deepEqual(hass.calls.pop(), ["homeassistant", "turn_off", { entity_id: "switch.aquagem" }]);
 
   fn("electrolysis").click();
-  assert.match(root.querySelector(".r-panel").textContent, /Électrolyseur.*Lancer un choc/s);
+  assert.match(root.querySelector(".r-panel").textContent, /Électrolyse.*Puissance.*Chloration choc.*Plus de réglages/s);
   fn("light").click();
   assert.match(root.querySelector(".r-panel").textContent, /Luminosité/);
   fn("light").click();
@@ -926,7 +926,7 @@ test("0.15.0 reduced: touching a button opens its settings, one panel at a time"
 
   // The tank line opens the dosing settings
   root.querySelector('.r-line[data-panel="dose_Phileo VP"]').click();
-  assert.match(root.querySelector(".r-panel").textContent, /Régulation pH.*Bidon remplacé/s);
+  assert.match(root.querySelector(".r-panel").textContent, /pH.*Consigne pH.*Bidon remplacé/s);
   root.querySelector('.r-panel [data-press="button.refill"]').click();
   assert.deepEqual(hass.calls.pop(), ["button", "press", { entity_id: "button.refill" }]);
 });
@@ -1173,8 +1173,30 @@ test("0.18.0 reduced: a round button per dosing module, without on/off", (t) => 
   assert.equal(btn().getAttribute("data-hold-toggle"), null);
   btn().click();
   assert.equal(root.querySelectorAll(".r-panel").length, 1);
-  assert.match(root.querySelector(".r-panel").textContent, /Régulation pH/);
+  assert.match(root.querySelector(".r-panel").textContent, /Phileo VP/);
   card.hass = { ...hass, states: { ...hass.states, "binary_sensor.maxdose": st("on") } };
   assert.ok(btn().classList.contains("fault"));
   assert.equal(btn().querySelector(".r-sub").textContent, "Dose max");
+});
+
+test("0.19.0 reduced: every settings panel has the same header, extra settings are folded", (t) => {
+  const { card, hass } = mountReduced(t, { ...REDUCED, functions: [{ name: "Robot", entity: "switch.robot" }] }, { "switch.robot": st("off", { friendly_name: "Robot" }) });
+  const root = card.shadowRoot;
+  const ids = [...root.querySelectorAll(".r-fn")].map((f) => f.dataset.panel);
+  assert.ok(ids.length >= 6);
+  for (const id of ids) {
+    root.querySelector(`.r-fn[data-panel="${id}"]`).click();
+    const panel = root.querySelector(".r-panel");
+    assert.equal(panel.querySelectorAll(".p-head").length, 1, id);
+    assert.equal(panel.querySelector(".p-head .h").textContent, root.querySelector(`.r-fn[data-panel="${id}"] .r-name`).textContent);
+    assert.equal(panel.querySelector(".gear"), null, id);
+  }
+  root.querySelector('.r-fn[data-panel="dose_Phileo VP"]').click();
+  assert.equal(root.querySelector('.r-panel [data-num="number.volmax"]'), null);
+  root.querySelector('.r-panel [data-config="dose_Phileo VP"]').click();
+  root.querySelector('.r-panel [data-num="number.volmax"][data-delta="0.1"]').click();
+  assert.equal(hass.calls.pop()[2].entity_id, "number.volmax");
+  root.querySelector('.r-fn[data-panel="electrolysis"]').click();
+  root.querySelector('.r-panel [data-toggle="switch.choc"]').click();
+  assert.equal(hass.calls.pop()[2].entity_id, "switch.choc");
 });
