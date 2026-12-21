@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.0
+- Présentation « Réduit » : l'**icône de la filtration tourne** quand la pompe est en marche (immobile si le système demande de réduire les animations).
+- Fonctions personnalisées : option **`toggle: false`** (« état seul ») pour un appareil qui ne se commande pas en marche/arrêt (piloté par son mode, pompe doseuse…). Le bouton garde la couleur de l'état, mais l'appui long ne fait rien et le panneau ne montre que les réglages.
+
 ## 0.16.0
 - Présentation « Réduit » : les **informations libres** (`infos`) s'affichent en **barre de niveau** quand leur plage est connue : `min` / `max` donnés sur la ligne, sinon ceux de l'entité (`number`, `input_number`), sinon 0 à 100 pour un pourcentage. Un capteur sans plage reste une ligne simple. Options par ligne : `color` (couleur de la barre) et `bar: false` (pas de barre).
 

@@ -1137,3 +1137,30 @@ test("0.16.0 reduced: free information drawn as a bar when its range is known", 
   assert.equal(line("sensor.pressure").querySelector(".bar"), null);
   assert.equal(line("input_number.dose").querySelector(".bar"), null);
 });
+
+test("0.17.0 reduced: the filtration icon spins while the pump runs; a function can be state only", (t) => {
+  const config = {
+    ...REDUCED,
+    pump: "switch.pump",
+    functions: [{ name: "Dosage", entity: "input_boolean.dosing", toggle: false, settings: ["number.dose"] }],
+  };
+  const states = {
+    "switch.pump": st("on", { friendly_name: "Pompe" }),
+    "input_boolean.dosing": st("on", { friendly_name: "Pompe doseuse" }),
+    "number.dose": st(1.5, { min: 0, max: 3, step: 0.1, unit_of_measurement: "L", friendly_name: "Dose max" }),
+  };
+  const { card, hass } = mountReduced(t, config, states);
+  const root = card.shadowRoot;
+  const filt = () => root.querySelector('.r-fn[data-panel="filtration"]');
+  assert.ok(filt().classList.contains("spin"));
+  const fn = root.querySelector('.r-fn[data-panel="fn0"]');
+  assert.ok(fn.classList.contains("on"));
+  assert.equal(fn.querySelector(".r-sub").textContent, "En marche");
+  assert.equal(fn.getAttribute("data-hold-toggle"), null);
+  fn.click();
+  const panel = root.querySelector(".r-panel");
+  assert.match(panel.textContent, /Dose max/);
+  assert.equal(panel.querySelector('[data-toggle="input_boolean.dosing"]'), null);
+  card.hass = { ...hass, states: { ...hass.states, "switch.pump": st("off", { friendly_name: "Pompe" }) } };
+  assert.ok(!filt().classList.contains("spin"));
+});

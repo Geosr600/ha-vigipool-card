@@ -8,7 +8,7 @@
  * heat pump, light) are picked in the editor.
  */
 
-const VERSION = "0.16.0";
+const VERSION = "0.17.0";
 const DOMAIN = "vigipool_local";
 
 /* ------------------------------------------------------------------ */
@@ -307,6 +307,7 @@ class VigipoolCard extends HTMLElement {
             { name: "functions", selector: { object: { multiple: true, label_field: "name", description_field: "entity", fields: {
               name: { label: "Nom", required: true, selector: { text: {} } },
               entity: { label: "Entité (état, marche/arrêt)", selector: { entity: {} } },
+              toggle: { label: "Marche/arrêt depuis la carte (décocher : état seul)", selector: { boolean: {} } },
               icon: { label: "Icône", selector: { icon: {} } },
               color: { label: "Couleur (ex. #7C5CD6)", selector: { text: {} } },
               settings: { label: "Réglages affichés", selector: { entity: { multiple: true } } },
@@ -550,7 +551,7 @@ class VigipoolCard extends HTMLElement {
     v.orpDate = use(m["Antea OX"] && m["Antea OX"].last_measure);
     // Added by hand: functions, settings of a function, free lines.
     v.functions = this._list("functions").filter((f) => f && typeof f === "object" && (f.entity || f.name)).map((f, i) => ({
-      id: `fn${i}`, name: String(f.name || ""), icon: f.icon, color: f.color,
+      id: `fn${i}`, name: String(f.name || ""), icon: f.icon, color: f.color, toggle: f.toggle,
       entity: use(f.entity), settings: [].concat(f.settings || []).filter(Boolean).map(use),
     }));
     v.extra = {};
@@ -1303,7 +1304,7 @@ class VigipoolCard extends HTMLElement {
       const planned = !p.on && (progs.some((x) => x.actif) || /prog|auto/i.test(p.current || ""));
       const state = down(v.pump || v.pumpState || v.pumpMode) ? "unavail" : fault("Tild VP", "Antea M", "Antea VS") ? "fault" : p.on ? "on" : planned ? "sched" : "off";
       fns.push({
-        id: "filtration", name: "Filtration", icon: icon("fan", 26), color: FN_COLORS.filtration, state,
+        id: "filtration", name: "Filtration", icon: icon("fan", 26), color: FN_COLORS.filtration, state, spin: p.on,
         sub: p.on ? p.current || "En marche" : planned ? "Programmée" : "Arrêtée",
         hold: v.pump ? `data-hold-toggle="${esc(v.pump)}"` : "",
         panel: () => `${this._pumpTile(v)}
@@ -1365,16 +1366,18 @@ class VigipoolCard extends HTMLElement {
       const st = this._st(f.entity);
       const dom = f.entity ? f.entity.split(".")[0] : "";
       const on = dom === "climate" || dom === "water_heater" ? !!st && st.state !== "off" && !UNAVAILABLE.has(st.state) : this._on(f.entity);
-      const canToggle = ["switch", "input_boolean", "light", "fan", "automation", "siren", "humidifier", "climate", "water_heater", "cover", "valve"].includes(dom);
+      // `toggle: false`: the entity only gives the state (a device driven by its mode, a dosing pump...).
+      const togglable = ["switch", "input_boolean", "light", "fan", "automation", "siren", "humidifier", "climate", "water_heater", "cover", "valve"].includes(dom);
+      const canToggle = togglable && f.toggle !== false;
       const name = f.name || this._shortName(f.entity, "Fonction");
       const color = Array.isArray(f.color) ? `rgb(${f.color.map(Number).join(",")})` : /^#[0-9a-f]{3,8}$/i.test(String(f.color || "")) ? f.color : FN_COLORS.custom;
       fns.push({
         id: f.id, name, color,
         icon: f.icon ? `<ha-icon icon="${esc(f.icon)}"></ha-icon>` : icon("plug", 26),
         state: f.entity && (!st || st.state === "unavailable") ? "unavail" : on ? "on" : "off",
-        sub: !f.entity ? "" : canToggle ? (on ? "En marche" : "Arrêté") : this._stateText(f.entity),
+        sub: !f.entity ? "" : togglable ? (on ? "En marche" : "Arrêté") : this._stateText(f.entity),
         hold: !canToggle ? "" : dom === "climate" || dom === "water_heater" ? `data-hold-heat="${esc(f.entity)}"` : `data-hold-toggle="${esc(f.entity)}"`,
-        panel: () => this._extraRows([f.entity, ...f.settings].filter(Boolean)) || `<div class="small">Aucun réglage : ajoutez des entités à cette fonction.</div>`,
+        panel: () => this._extraRows([f.toggle === false ? null : f.entity, ...f.settings].filter(Boolean)) || `<div class="small">Aucun réglage : ajoutez des entités à cette fonction.</div>`,
       });
     }
     return fns;
@@ -1422,7 +1425,7 @@ class VigipoolCard extends HTMLElement {
       const sel = open === f;
       const said = `${f.name}${f.sub ? ", " + f.sub : ""}. Toucher : réglages.${f.hold ? " Appui long : marche ou arrêt." : ""}`;
       const badge = f.state === "sched" ? `<span class="r-badge">${icon("clock", 13)}</span>` : f.state === "fault" ? `<span class="r-badge bad">${icon("alert", 13)}</span>` : "";
-      return `<button class="r-fn ${f.state}${sel ? " sel" : ""}" style="--c:${esc(f.color)}" data-panel="${esc(f.id)}" ${f.hold} aria-expanded="${sel}" aria-label="${esc(said)}">
+      return `<button class="r-fn ${f.state}${sel ? " sel" : ""}${f.spin ? " spin" : ""}" style="--c:${esc(f.color)}" data-panel="${esc(f.id)}" ${f.hold} aria-expanded="${sel}" aria-label="${esc(said)}">
           <span class="r-dot">${f.icon}${badge}</span><span class="r-name">${esc(f.name)}</span><span class="r-sub">${esc(f.sub)}</span>
         </button>`;
     });
@@ -1837,6 +1840,8 @@ input[type=range]{flex:1;accent-color:var(--vp-accent);height:28px;min-width:0}
 .r-fn.unavail .r-dot{background:none;border:2px dashed var(--vp-muted);opacity:.7}
 .r-fn.sel .r-dot{box-shadow:0 0 0 3px var(--r-card),0 0 0 5px var(--primary-text-color,#0F172A)}
 .r-fn.pressing .r-dot{transform:scale(1.12)}
+.r-fn.spin .r-dot>svg{animation:r-spin 2.4s linear infinite}
+@keyframes r-spin{to{transform:rotate(360deg)}}
 .r-badge{position:absolute;right:-4px;top:-4px;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;
   background:var(--vp-accent);color:#fff;border:2px solid var(--r-card)}
 .r-badge.bad{background:#7D1418}
@@ -1858,7 +1863,7 @@ input[type=range]{flex:1;accent-color:var(--vp-accent);height:28px;min-width:0}
 .r-line.alert b{color:var(--r-red)}
 .r-line .bar{display:block;height:6px;margin-top:9px;background:var(--vp-line)}
 .r-line .fill{display:block}
-@media (prefers-reduced-motion:reduce){.r-dot{transition:none}}
+@media (prefers-reduced-motion:reduce){.r-dot{transition:none}.r-fn.spin .r-dot>svg{animation:none}}
 `;
 
 /* ------------------------------------------------------------------ */

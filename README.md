@@ -72,6 +72,7 @@ functions:                       # un bouton rond de plus
   - name: Robot
     icon: mdi:robot-vacuum
     entity: switch.robot_piscine # état et marche/arrêt (appui long)
+    toggle: false                # facultatif : état seul, sans marche/arrêt
     color: "#7C5CD6"             # facultatif
     settings:                    # affichés quand on touche le bouton
       - select.robot_mode
