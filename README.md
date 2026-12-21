@@ -80,6 +80,8 @@ infos:                           # lignes en bas de carte
   - sensor.pression_filtre
   - entity: sensor.pompe_puissance
     name: Conso pompe
+    max: 1100                    # barre de niveau de 0 à 1100 (min: facultatif)
+    color: "#7C5CD6"             # couleur de la barre, facultatif
 settings_filtration:             # réglages en plus dans un panneau existant
   - number.pompe_vitesse_eco     # idem settings_heating, settings_electrolysis, settings_light
 trend_hour: 6                    # « depuis ce matin » = depuis 6 h

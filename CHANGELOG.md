@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.16.0
+- Présentation « Réduit » : les **informations libres** (`infos`) s'affichent en **barre de niveau** quand leur plage est connue : `min` / `max` donnés sur la ligne, sinon ceux de l'entité (`number`, `input_number`), sinon 0 à 100 pour un pourcentage. Un capteur sans plage reste une ligne simple. Options par ligne : `color` (couleur de la barre) et `bar: false` (pas de barre).
+
 ## 0.15.0
 - Nouvelle **présentation « Réduit »** (option « Présentation » de l'éditeur, ou `layout: reduced`). La présentation **Classique** reste celle par défaut : les cartes existantes ne changent pas.
   - **Bandeau** : température de l'eau en grand, état général, tendance (« +0,6 °C depuis ce matin », calculée depuis l'historique) et ancienneté de la mesure.

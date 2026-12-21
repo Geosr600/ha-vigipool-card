@@ -8,7 +8,7 @@
  * heat pump, light) are picked in the editor.
  */
 
-const VERSION = "0.15.0";
+const VERSION = "0.16.0";
 const DOMAIN = "vigipool_local";
 
 /* ------------------------------------------------------------------ */
@@ -1457,7 +1457,10 @@ class VigipoolCard extends HTMLElement {
         </button>${sel ? `<div class="r-panel in">${this._dosingHtml(d)}</div>` : ""}`);
     }
     for (const i of v.infos) {
-      lines.push(`<button class="r-line" data-more="${esc(i.entity)}"><span class="r-lrow"><b>${esc(i.name || this._shortName(i.entity, i.entity))}</b><span>${esc(this._stateText(i.entity))}</span></span></button>`);
+      const pct = this._infoPct(i);
+      const fill = i.color ? `style="width:${pct}%;background:${esc(i.color)}"` : `style="width:${pct}%"`;
+      lines.push(`<button class="r-line" data-more="${esc(i.entity)}"><span class="r-lrow"><b>${esc(i.name || this._shortName(i.entity, i.entity))}</b><span>${esc(this._stateText(i.entity))}</span></span>
+          ${pct === null ? "" : `<span class="bar"><span class="fill${i.color ? "" : " accent"}" ${fill}></span></span>`}</button>`);
     }
 
     const cols = dots.length <= 5 ? dots.length : dots.length === 6 ? 3 : 4;
@@ -1519,6 +1522,23 @@ class VigipoolCard extends HTMLElement {
     clearTimeout(this._hold.timer);
     this._hold.el.classList.remove("pressing");
     this._hold = null;
+  }
+
+  // Share of its range a free information fills, or null when the range is
+  // unknown: `min`/`max` of the line, else those of a number entity, else 0-100
+  // for a percentage. `bar: false` keeps the line plain.
+  _infoPct(i) {
+    if (i.bar === false) return null;
+    const st = this._st(i.entity);
+    const val = this._num(i.entity);
+    if (!st || val === null) return null;
+    const a = st.attributes || {};
+    const pick = (own, attr) => (own !== undefined && own !== null && own !== "" ? Number(own) : attr !== undefined ? Number(attr) : NaN);
+    let min = pick(i.min, a.min), max = pick(i.max, a.max);
+    if (a.unit_of_measurement === "%") { if (!Number.isFinite(min)) min = 0; if (!Number.isFinite(max)) max = 100; }
+    if (Number.isFinite(max) && !Number.isFinite(min)) min = 0;
+    if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) return null;
+    return Math.round(Math.max(0, Math.min(1, (val - min) / (max - min))) * 1000) / 10;
   }
 
   _toggle(eid) {

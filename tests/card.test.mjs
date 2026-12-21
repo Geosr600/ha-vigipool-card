@@ -1108,3 +1108,32 @@ test("0.15.0 reduced: only what exists is shown", (t) => {
   const f = mountReduced(t, { ...REDUCED, show_footer: true });
   assert.match(f.card.shadowRoot.querySelector(".footer").textContent, /Débit OK/);
 });
+
+test("0.16.0 reduced: free information drawn as a bar when its range is known", (t) => {
+  const config = {
+    ...REDUCED,
+    infos: [
+      "input_number.tank",
+      { entity: "sensor.power", name: "Conso pompe", max: 1000, color: "#7C5CD6" },
+      "sensor.battery",
+      "sensor.pressure",
+      { entity: "input_number.dose", bar: false },
+    ],
+  };
+  const { card } = mountReduced(t, config, {
+    "input_number.tank": st(15, { min: 0, max: 60, unit_of_measurement: "L", friendly_name: "Bidon" }),
+    "sensor.power": st(250, { unit_of_measurement: "W", friendly_name: "Puissance pompe" }),
+    "sensor.battery": st(140, { unit_of_measurement: "%", friendly_name: "Batterie" }),
+    "sensor.pressure": st(0.82, { unit_of_measurement: "bar", friendly_name: "Pression du filtre" }),
+    "input_number.dose": st(1, { min: 0, max: 3, unit_of_measurement: "L", friendly_name: "Dose" }),
+  });
+  const line = (eid) => card.shadowRoot.querySelector(`.r-line[data-more="${eid}"]`);
+  const fill = (eid) => line(eid).querySelector(".bar .fill");
+  assert.equal(fill("input_number.tank").style.width, "25%");
+  assert.ok(fill("input_number.tank").classList.contains("accent"));
+  assert.equal(fill("sensor.power").style.width, "25%");
+  assert.ok(!fill("sensor.power").classList.contains("accent"));
+  assert.equal(fill("sensor.battery").style.width, "100%");
+  assert.equal(line("sensor.pressure").querySelector(".bar"), null);
+  assert.equal(line("input_number.dose").querySelector(".bar"), null);
+});
