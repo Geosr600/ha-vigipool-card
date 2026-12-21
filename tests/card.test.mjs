@@ -781,8 +781,8 @@ test("0.14.0: the editor fills the options with the detected entities", () => {
   hass.devices.t1.config_entries = ["B"];
 
   const e = mountEditor(w, { title: "Piscine" }, hass);
-  // Two forms sharing the same options: title / centrale / module, then the rest
-  assert.equal(e.forms[0].schema.map((s) => s.name).join(), "title,hub,module");
+  // Two forms sharing the same options: title / centrale / module / layout, then the rest
+  assert.equal(e.forms[0].schema.map((s) => s.name).join(), "title,hub,module,layout");
   assert.ok(e.forms[1].schema.length >= 4);
   assert.equal(e.forms[1].computeLabel({ name: "heat_pump" }), "Pompe à chaleur");
   assert.equal(e.forms[0].data.title, "Piscine");
@@ -841,4 +841,270 @@ test("0.14.0: « Détecter les entités » fills the empty options only", () => 
   // The card renders the same with the filled options
   const card = mount(w, e.last(), hass);
   assert.match(card.shadowRoot.textContent, /702/);
+});
+
+/* ------------------------- reduced layout (0.15.0) ------------------------- */
+
+const REDUCED = { ...CONFIG, layout: "reduced" };
+const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
+// The reduced layout keeps a timer for "il y a 2 min": closing the window stops it.
+function mountReduced(t, config = REDUCED, overrides = {}, extra = {}) {
+  const w = setup();
+  t.after(() => w.close());
+  const hass = { ...makeHass(overrides), ...extra };
+  return { w, hass, card: mount(w, config, hass), text: (card) => card.shadowRoot.textContent.replace(/\s+/g, " ") };
+}
+const press = (w, el, type) => el.dispatchEvent(new w.Event(type, { bubbles: true }));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test("0.15.0: the classic layout stays the default", () => {
+  const w = setup();
+  const card = mount(w, CONFIG, makeHass());
+  assert.equal(card.shadowRoot.querySelector(".r-hero"), null);
+  assert.ok(card.shadowRoot.querySelector(".head"));
+  assert.equal(card.getCardSize(), 10);
+  const form = w.customElements.get("vigipool-card").getConfigForm();
+  const layout = form.schema.find((s) => s.name === "layout");
+  assert.equal(layout.selector.select.options.map((o) => o.label).join(), "Classique,Réduit");
+  assert.equal(form.computeLabel({ name: "layout" }), "Présentation");
+});
+
+test("0.15.0 reduced: water, gauges with their setpoint, one round button per function", (t) => {
+  const { card, text } = mountReduced(t);
+  const root = card.shadowRoot;
+  assert.equal(root.querySelector(".head"), null, "no classic header");
+  assert.equal(root.querySelector(".section"), null, "no section until a button is touched");
+  assert.match(root.querySelector(".r-temp").textContent, /28,5\s*°C/);
+  assert.match(root.querySelector(".r-pill.ok").textContent, /Eau équilibrée/);
+  const gauges = [...root.querySelectorAll(".r-gauge")];
+  assert.deepEqual(gauges.map((g) => g.querySelector(".r-num").textContent), ["7,28", "702"]);
+  // Setpoints as a triangle outside the arc: pH 7,20 and redox 700 mV, both mid-scale
+  assert.equal(gauges[0].querySelector(".r-set").getAttribute("transform"), "rotate(0.0 80 80)");
+  assert.equal(gauges[1].querySelector(".r-set").getAttribute("transform"), "rotate(0.0 80 80)");
+  assert.equal(gauges[0].querySelector(".r-set").parentNode.querySelectorAll("circle").length, 2, "the measure is the dot");
+  assert.match(gauges[0].getAttribute("aria-label"), /pH 7,28, consigne 7,20/);
+  const fns = [...root.querySelectorAll(".r-fn")];
+  assert.deepEqual(fns.map((f) => f.querySelector(".r-name").textContent), ["Filtration", "Chauffage", "Électrolyse", "Éclairage"]);
+  assert.deepEqual(fns.map((f) => f.querySelector(".r-sub").textContent), ["Normal", "29,0 °C", "18 g/h", "Lagon"]);
+  assert.ok(fns.every((f) => f.classList.contains("on")));
+  assert.match(text(card), /Bidon pH−\s*14,0 \/ 20 L · environ 47 jours/);
+  assert.equal(root.querySelector(".footer"), null, "footer only on request");
+  assert.equal(card.getCardSize(), 6);
+
+  // No setpoint, no triangle; a setpoint off the scale stays at its end
+  const other = mountReduced(t, REDUCED, { "number.ph_sp": st("unavailable"), "number.zelia_orp": st(900) });
+  const [ph, orp] = other.card.shadowRoot.querySelectorAll(".r-gauge");
+  assert.equal(ph.querySelector(".r-set"), null);
+  assert.equal(orp.querySelector(".r-set").getAttribute("transform"), "rotate(90.0 80 80)");
+});
+
+test("0.15.0 reduced: touching a button opens its settings, one panel at a time", (t) => {
+  const { card, hass } = mountReduced(t);
+  const root = card.shadowRoot;
+  const fn = (id) => root.querySelector(`.r-fn[data-panel="${id}"]`);
+  fn("heating").click();
+  assert.ok(fn("heating").classList.contains("sel"));
+  assert.equal(fn("heating").getAttribute("aria-expanded"), "true");
+  assert.match(root.querySelector(".r-panel").textContent, /Pompe à chaleur/);
+  root.querySelector(".r-panel [data-heat-step='0.5']").click();
+  assert.deepEqual(hass.calls.pop(), ["climate", "set_temperature", { entity_id: "climate.pac", temperature: 29.5 }]);
+
+  fn("filtration").click();
+  assert.equal(root.querySelectorAll(".r-panel").length, 1);
+  assert.ok(!fn("heating").classList.contains("sel"));
+  root.querySelector('.r-panel [data-select="select.aquagem_speed"][data-option="Boost"]').click();
+  assert.deepEqual(hass.calls.pop(), ["select", "select_option", { entity_id: "select.aquagem_speed", option: "Boost" }]);
+  root.querySelector('.r-panel [data-toggle="switch.aquagem"]').click();
+  assert.deepEqual(hass.calls.pop(), ["homeassistant", "turn_off", { entity_id: "switch.aquagem" }]);
+
+  fn("electrolysis").click();
+  assert.match(root.querySelector(".r-panel").textContent, /Électrolyseur.*Lancer un choc/s);
+  fn("light").click();
+  assert.match(root.querySelector(".r-panel").textContent, /Luminosité/);
+  fn("light").click();
+  assert.equal(root.querySelector(".r-panel"), null, "a second touch closes it");
+
+  // The tank line opens the dosing settings
+  root.querySelector('.r-line[data-panel="dose_Phileo VP"]').click();
+  assert.match(root.querySelector(".r-panel").textContent, /Régulation pH.*Bidon remplacé/s);
+  root.querySelector('.r-panel [data-press="button.refill"]').click();
+  assert.deepEqual(hass.calls.pop(), ["button", "press", { entity_id: "button.refill" }]);
+});
+
+test("0.15.0 reduced: a long press turns a function on or off without opening it", async (t) => {
+  const { w, card, hass } = mountReduced(t);
+  const root = card.shadowRoot;
+  const fn = (id) => root.querySelector(`.r-fn[data-panel="${id}"]`);
+
+  press(w, fn("filtration"), "pointerdown");
+  assert.ok(fn("filtration").classList.contains("pressing"));
+  await sleep(700);
+  assert.deepEqual(hass.calls, [["homeassistant", "turn_off", { entity_id: "switch.aquagem" }]]);
+  await sleep(900); // the finger stays down well after the action
+  press(w, fn("filtration"), "pointerup");
+  fn("filtration").click(); // the click that ends the press
+  assert.equal(root.querySelector(".r-panel"), null);
+  assert.ok(!fn("filtration").classList.contains("pressing"));
+
+  // heat pump: its own on / off
+  press(w, fn("heating"), "pointerdown");
+  await sleep(700);
+  assert.deepEqual(hass.calls.pop(), ["climate", "set_hvac_mode", { entity_id: "climate.pac", hvac_mode: "off" }]);
+  press(w, fn("heating"), "pointerup");
+
+  // a short touch does nothing but open the settings
+  hass.calls.length = 0;
+  await sleep(900);
+  press(w, fn("light"), "pointerdown");
+  await sleep(100);
+  press(w, fn("light"), "pointerup");
+  fn("light").click();
+  await sleep(700);
+  assert.deepEqual(hass.calls, []);
+  assert.ok(root.querySelector(".r-panel"));
+  // the electrolyser has no on / off: nothing to hold
+  assert.equal(fn("electrolysis").hasAttribute("data-hold-toggle"), false);
+  assert.match(fn("filtration").getAttribute("aria-label"), /Toucher : réglages\. Appui long : marche ou arrêt\./);
+});
+
+test("0.15.0 reduced: the colour of a button follows its state", (t) => {
+  const { card } = mountReduced(t, REDUCED, {
+    "switch.aquagem": st("off", { friendly_name: "Aquagem InverPro" }),
+    "select.aquagem_speed": st("Programme", { options: ["Éco", "Normal", "Programme"] }),
+    "climate.pac": st("heat", { hvac_modes: ["off", "heat"], temperature: 28, current_temperature: 28.5, hvac_action: "idle" }),
+    "binary_sensor.zelia_fault": st("on"),
+    "light.piscine": st("unavailable"),
+  });
+  const cls = (id) => card.shadowRoot.querySelector(`.r-fn[data-panel="${id}"]`).className;
+  assert.match(cls("filtration"), /\bsched\b/);
+  assert.match(card.shadowRoot.querySelector('.r-fn[data-panel="filtration"] .r-sub').textContent, /Programmée/);
+  assert.ok(card.shadowRoot.querySelector('.r-fn[data-panel="filtration"] .r-badge'));
+  assert.match(cls("heating"), /\bidle\b/);
+  assert.match(cls("electrolysis"), /\bfault\b/);
+  assert.match(cls("light"), /\bunavail\b/);
+
+  const off = mountReduced(t, REDUCED, {
+    "climate.pac": st("off", { hvac_modes: ["off", "heat"], temperature: 28 }),
+    "select.mode": st("Arrêt", { options: ["Arrêt", "Programmé", "Auto", "Régulé"] }), "sensor.prod": st(0),
+    "light.piscine": st("off", {}),
+  });
+  for (const id of ["heating", "electrolysis", "light"]) {
+    assert.match(off.card.shadowRoot.querySelector(`.r-fn[data-panel="${id}"]`).className, /\boff\b/, id);
+  }
+});
+
+test("0.15.0: low tank and unreachable centrale alerts, in both layouts", (t) => {
+  const low = { "sensor.tank": st(1.5, { capacity: 20, days_left: 4 }) };
+  const { card } = mountReduced(t, REDUCED, low);
+  assert.match(card.shadowRoot.querySelector(".r-pill.bad").textContent, /Bidon pH− bas/);
+  assert.ok(card.shadowRoot.querySelector(".r-line.alert"));
+
+  const w = setup();
+  const classic = mount(w, CONFIG, makeHass(low));
+  assert.match(classic.shadowRoot.querySelector(".pill.bad").textContent, /Bidon pH− bas/);
+  // threshold in days, 0 = no alert; 47 days left is fine
+  assert.equal(mount(setup(), { ...CONFIG, tank_alert_days: 0 }, makeHass(low)).shadowRoot.querySelector(".pill.bad"), null);
+  assert.equal(mount(setup(), { ...CONFIG, tank_alert_days: 3 }, makeHass(low)).shadowRoot.querySelector(".pill.bad"), null);
+  assert.match(mount(setup(), { ...CONFIG, tank_alert_days: 60 }, makeHass()).shadowRoot.querySelector(".pill.bad").textContent, /Bidon pH− bas/);
+  // rate unknown: under 10 % of the tank
+  assert.match(mount(setup(), CONFIG, makeHass({ "sensor.tank": st(1.5, { capacity: 20 }) })).shadowRoot.querySelector(".pill.bad").textContent, /Bidon pH− bas/);
+
+  const down = { "sensor.ph": st("unavailable"), "sensor.temp": st("unavailable"), "sensor.orp": st("unavailable") };
+  assert.match(mount(setup(), CONFIG, makeHass(down)).shadowRoot.querySelector(".pill.bad").textContent, /Centrale injoignable/);
+  const r = mountReduced(t, REDUCED, down);
+  assert.match(r.card.shadowRoot.querySelector(".r-pill.bad").textContent, /Centrale injoignable/);
+  // a probe of another brand going away says nothing about the centrale
+  const foreign = makeHass({ "sensor.autre_ph": st("unavailable") });
+  assert.equal(mount(setup(), { ...CONFIG, ph: "sensor.autre_ph" }, foreign).shadowRoot.querySelector(".pill.bad"), null);
+});
+
+test("0.15.0 reduced: age of the measures and temperature trend", async (t) => {
+  const at = (state, min, attributes = {}) => ({ state: String(state), attributes, last_updated: ago(min), last_changed: ago(min) });
+  let asked = null;
+  const { card, hass, text } = mountReduced(t, REDUCED, {
+    "sensor.temp": at(28.5, 2), "sensor.ph": at(7.28, 12), "sensor.orp": at(702, 200),
+  }, { callWS: (msg) => { asked = msg; return Promise.resolve({ "sensor.temp": [{ s: "27.9", lu: 0 }] }); } });
+  const root = card.shadowRoot;
+  assert.match(root.querySelector(".r-meta").textContent, /dernière mesure il y a 2 min/);
+  const subs = [...root.querySelectorAll(".r-gsub")].map((e) => e.textContent);
+  assert.deepEqual(subs, ["dernière mesure il y a 12 min", "dernière mesure il y a 3 h"]);
+  assert.equal(asked.type, "history/history_during_period");
+  assert.equal(asked.entity_ids.join(), "sensor.temp");
+  await sleep(10);
+  assert.match(text(card), /\+0,6 °C depuis (ce matin|hier)/);
+
+  // Antea OX gives the time of its last redox measure
+  hass.entities["sensor.orp_date"] = { entity_id: "sensor.orp_date", device_id: "d3", platform: "vigipool_local", translation_key: "last_measure" };
+  card.hass = { ...hass, entities: { ...hass.entities }, states: { ...hass.states, "sensor.orp_date": at(ago(5), 5) } };
+  assert.equal(root.querySelectorAll(".r-gsub")[1].textContent, "dernière mesure il y a 5 min");
+
+  // Without flow the probes stopped when the flow did
+  card.hass = { ...hass, entities: { ...hass.entities }, states: { ...hass.states, "binary_sensor.flow": at("off", 95) } };
+  assert.deepEqual([...root.querySelectorAll(".r-gsub")].map((e) => e.textContent), ["dernière mesure il y a 1 h", "dernière mesure il y a 1 h"]);
+  assert.ok(root.querySelector(".r-gauge.stale"));
+  assert.match(root.querySelector(".r-pill").textContent, /Pas de débit/);
+
+  // No history (or no answer): no trend, the card still renders
+  const none = mountReduced(t, REDUCED, { "sensor.temp": at(28.5, 2) }, { callWS: () => Promise.reject(new Error("no recorder")) });
+  await sleep(10);
+  assert.doesNotMatch(none.text(none.card), /depuis ce matin|depuis hier/);
+  assert.match(none.text(none.card), /28,5/);
+});
+
+test("0.15.0 reduced: functions, settings and information added by hand", (t) => {
+  const config = {
+    ...REDUCED,
+    functions: [{ name: "Robot", icon: "mdi:robot-vacuum", entity: "switch.robot", color: "#7C5CD6", settings: ["select.robot_mode", "number.robot_time", "script.robot_home"] }],
+    infos: ["sensor.pressure", { entity: "sensor.power", name: "Conso pompe" }],
+    settings_filtration: ["sensor.power"],
+  };
+  const { card, hass, text } = mountReduced(t, config, {
+    "switch.robot": st("off", { friendly_name: "Robot" }),
+    "select.robot_mode": st("Fond", { options: ["Fond", "Parois"], friendly_name: "Mode du robot" }),
+    "number.robot_time": st(90, { min: 30, max: 180, step: 15, unit_of_measurement: "min", friendly_name: "Durée du robot" }),
+    "script.robot_home": st("off", { friendly_name: "Retour à la base" }),
+    "sensor.pressure": st(0.82, { unit_of_measurement: "bar", friendly_name: "Pression du filtre" }),
+    "sensor.power": st(412, { unit_of_measurement: "W", friendly_name: "Puissance pompe" }),
+  });
+  const root = card.shadowRoot;
+  const robot = root.querySelector('.r-fn[data-panel="fn0"]');
+  assert.equal(robot.querySelector(".r-name").textContent, "Robot");
+  assert.equal(robot.querySelector(".r-sub").textContent, "Arrêté");
+  assert.equal(robot.querySelector("ha-icon").getAttribute("icon"), "mdi:robot-vacuum");
+  assert.equal(robot.style.getPropertyValue("--c"), "#7C5CD6");
+  assert.equal(robot.getAttribute("data-hold-toggle"), "switch.robot");
+  assert.equal(root.querySelectorAll(".r-fn").length, 5);
+
+  robot.click();
+  const panel = root.querySelector(".r-panel");
+  panel.querySelector('[data-toggle="switch.robot"]').click();
+  assert.deepEqual(hass.calls.pop(), ["homeassistant", "turn_on", { entity_id: "switch.robot" }]);
+  panel.querySelector('[data-select="select.robot_mode"][data-option="Parois"]').click();
+  assert.deepEqual(hass.calls.pop(), ["select", "select_option", { entity_id: "select.robot_mode", option: "Parois" }]);
+  panel.querySelector('[data-num="number.robot_time"][data-delta="15"]').click();
+  assert.deepEqual(hass.calls.pop(), ["number", "set_value", { entity_id: "number.robot_time", value: 105 }]);
+  panel.querySelector('[data-run="script.robot_home"]').click();
+  assert.deepEqual(hass.calls.pop(), ["homeassistant", "turn_on", { entity_id: "script.robot_home" }]);
+
+  assert.match(text(card), /Pression du filtre\s*0,82 bar/);
+  assert.match(text(card), /Conso pompe\s*412 W/);
+  root.querySelector('.r-fn[data-panel="filtration"]').click();
+  assert.match(root.querySelector(".r-panel").textContent, /Puissance pompe\s*412 W/);
+
+  // A state change of an added entity refreshes the card
+  card.hass = { ...hass, states: { ...hass.states, "sensor.pressure": st(1.1, { unit_of_measurement: "bar", friendly_name: "Pression du filtre" }) } };
+  assert.match(text(card), /Pression du filtre\s*1,1 bar/);
+});
+
+test("0.15.0 reduced: only what exists is shown", (t) => {
+  const { card } = mountReduced(t, { layout: "reduced", gauge_temperature: "hide", show_dosing: false, show_electrolyser: false });
+  const root = card.shadowRoot;
+  assert.equal(root.querySelector(".r-temp"), null);
+  assert.ok(root.querySelector(".r-hero.bare"));
+  assert.equal(root.querySelectorAll(".r-gauge").length, 2);
+  assert.equal(root.querySelector(".r-fns"), null);
+  assert.equal(root.querySelector(".r-lines"), null);
+  // footer on request
+  const f = mountReduced(t, { ...REDUCED, show_footer: true });
+  assert.match(f.card.shadowRoot.querySelector(".footer").textContent, /Débit OK/);
 });

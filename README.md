@@ -8,11 +8,15 @@ Carte Home Assistant pour piloter sa piscine **Vigipool** : pH, redox, électrol
 
 ![Aperçu clair et sombre](docs/apercu.png)
 
+Deux présentations au choix : **Classique** (ci-dessus, tout est déplié) et **Réduit** (ci-dessous, plus courte : les réglages s'ouvrent en touchant un bouton).
+
+![Présentation réduite](docs/reduit.png)
+
 ## Ce qu'elle affiche
 
 - **pH / Redox** : valeur, barre **rouge · orange · vert · orange · rouge** avec un repère, consigne. Plages réglables.
 - **Eau** : thermomètre du **bleu** (froid) au **rouge** (chaud), étendue réglable.
-- **État général** : « Eau équilibrée », « À surveiller », « Hivernage », « Pas de débit » ou l'alerte en cours (défaut d'un module avec son code, dose max atteinte, pH ou redox hors plage, eau froide).
+- **État général** : « Eau équilibrée », « À surveiller », « Hivernage », « Pas de débit » ou l'alerte en cours (centrale injoignable, défaut d'un module avec son code, dose max atteinte, bidon bas, pH ou redox hors plage, eau froide).
 - **Sans débit**, les mesures sont grisées et marquées « Dernière mesure ».
 - **Électrolyseur** (Zelia VP) : production, durée du jour, mode, choc, puissance.
 - **Dosage** (Phileo VP, Daisy, Oxeo…) : injection, dose du jour / maximum, **niveau du bidon** et jours restants, bouton **Bidon remplacé**.
@@ -23,6 +27,45 @@ Carte Home Assistant pour piloter sa piscine **Vigipool** : pH, redox, électrol
 - Débit, hivernage, signal Wi-Fi, couverture, liaison au cloud Vigipool, âge des sondes (dans ⚙).
 
 Chaque section n'apparaît que si l'équipement existe. Clic sur une valeur = fiche détaillée de l'entité. Thème clair/sombre automatique.
+
+## Présentation réduite
+
+Dans l'éditeur, **Présentation → Réduit** (ou `layout: reduced`). Elle reprend les mêmes entités et les mêmes alertes que la présentation classique.
+
+- **Bandeau** : température de l'eau, état général, tendance depuis le matin et ancienneté de la mesure.
+- **pH / Redox** : jauge en arc. Le point est la mesure, le triangle à l'extérieur la consigne.
+- **Un bouton rond par fonction** (filtration, chauffage, électrolyse, éclairage, auxiliaires) :
+  - **toucher** ouvre ses réglages (ceux de la présentation classique), un seul panneau à la fois ;
+  - **appui long** : marche / arrêt, sans ouvrir les réglages ;
+  - la **couleur** suit l'état : gris (arrêt), coloré (en marche), contour coloré (en attente), horloge (programmée), rouge (défaut), pointillés (indisponible).
+- **Bidon** de chaque module de dosage en bas de carte ; toucher la ligne ouvre ses réglages.
+
+Ce que vous pouvez ajouter à la main :
+
+```yaml
+type: custom:vigipool-card
+layout: reduced
+functions:                       # un bouton rond de plus
+  - name: Robot
+    icon: mdi:robot-vacuum
+    entity: switch.robot_piscine # état et marche/arrêt (appui long)
+    color: "#7C5CD6"             # facultatif
+    settings:                    # affichés quand on touche le bouton
+      - select.robot_mode
+      - number.robot_duree
+infos:                           # lignes en bas de carte
+  - sensor.pression_filtre
+  - entity: sensor.pompe_puissance
+    name: Conso pompe
+settings_filtration:             # réglages en plus dans un panneau existant
+  - number.pompe_vitesse_eco     # idem settings_heating, settings_electrolysis, settings_light
+trend_hour: 6                    # « depuis ce matin » = depuis 6 h
+show_footer: true                # débit, hivernage, Wi-Fi… (masqués par défaut en réduit)
+```
+
+Les réglages acceptent des `select`, `number`, `switch`, `button`, `script` et n'importe quel capteur (affiché tel quel).
+
+« Dernière mesure il y a… » indique le dernier changement de valeur connu de Home Assistant : une valeur stable depuis une heure s'affiche « il y a 1 h » même si la sonde mesure toujours.
 
 ## Compatibilité
 
@@ -73,6 +116,7 @@ temp_min: 24
 temp_max: 30
 temp_margin: 3
 temp_alert: 15      # alerte « eau froide » sous ce seuil (sauf en hivernage)
+tank_alert_days: 7  # alerte « bidon bas » sous ce nombre de jours restants (0 = jamais)
 ```
 
 Avec **plusieurs centrales** Vigipool (plusieurs ponts dans l'intégration), choisissez dans l'éditeur la centrale dont la carte affiche les modules (`hub` : identifiant de l'entrée de configuration). Sans choix, la carte reprend les modules de toutes les centrales ; mettez une carte par centrale pour les séparer.

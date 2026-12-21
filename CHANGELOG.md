@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.15.0
+- Nouvelle **présentation « Réduit »** (option « Présentation » de l'éditeur, ou `layout: reduced`). La présentation **Classique** reste celle par défaut : les cartes existantes ne changent pas.
+  - **Bandeau** : température de l'eau en grand, état général, tendance (« +0,6 °C depuis ce matin », calculée depuis l'historique) et ancienneté de la mesure.
+  - **pH et redox** en jauges : le point est la mesure, le **petit triangle à l'extérieur** la consigne (absent s'il n'y a pas de consigne). Dessous : « dernière mesure il y a… ».
+  - **Un bouton rond par fonction** : filtration, chauffage, électrolyse, éclairage, auxiliaires. **Toucher** un bouton ouvre ses réglages (un seul panneau à la fois, avec tout ce que propose la présentation classique) ; un **appui long** le met en marche ou à l'arrêt.
+  - La **couleur du bouton** suit son état : gris à l'arrêt, coloré en marche, contour coloré en attente (chauffage à la consigne, électrolyseur entre deux cycles), horloge quand la filtration est programmée, rouge en défaut, pointillés si l'entité est indisponible.
+  - En bas : le **bidon** de chaque module de dosage (toucher la ligne ouvre ses réglages).
+- **Ajouts à la main** (présentation réduite) : **fonctions personnalisées** (`functions` : un bouton rond pour un robot, un volet… avec ses réglages), **informations libres** (`infos` : lignes en bas de carte pour n'importe quel capteur) et **réglages en plus** d'une fonction existante (`settings_filtration`, `settings_heating`, `settings_electrolysis`, `settings_light`).
+- Deux **nouvelles alertes**, dans les deux présentations : **« Bidon pH− bas »** sous 7 jours restants (réglable, `tank_alert_days`, 0 = désactivée) et **« Centrale injoignable »** quand les entités Vigipool passent indisponibles.
+- « Dernière mesure il y a… » donne l'heure du dernier **changement de valeur** connu de Home Assistant (sauf le redox d'un Antea OX, qui publie l'heure de sa mesure, et les mesures figées faute de débit, datées de l'arrêt du débit). Une valeur stable depuis une heure s'affiche donc « il y a 1 h » même si la sonde mesure toujours.
+
 ## 0.14.0
 - Éditeur : quand on choisit une **centrale** ou un **module**, les entités trouvées (pH, redox, consignes, température, pompe, éclairage, minuterie) sont **écrites dans les champs** au lieu de rester vides. Chacun peut ensuite les modifier ou compléter ceux restés vides.
 - Nouveau bouton **« Détecter les entités »** : remplit les champs encore vides, sans toucher à ceux déjà renseignés.
